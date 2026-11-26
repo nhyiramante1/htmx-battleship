@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import { describe, it } from 'node:test';
-import { cleanName, parseCookies, requireName, safeNext, setViewer, viewerOf } from './identity.js';
+import { cleanName, parseCookies, requireName, safeRedirectPath, setViewer, viewerOf } from './identity.js';
 
 const fakeRequest = (cookie: string | undefined, originalUrl = '/'): Request => {
   return {
@@ -116,11 +116,11 @@ describe('viewerOf', () => {
   });
 });
 
-describe('safeNext', () => {
+describe('safeRedirectPath', () => {
   it('allows same-site paths, including query strings', () => {
-    assert.equal(safeNext('/games/abc'), '/games/abc');
-    assert.equal(safeNext('/lobby?x=1'), '/lobby?x=1');
-    assert.equal(safeNext('/'), '/');
+    assert.equal(safeRedirectPath('/games/abc'), '/games/abc');
+    assert.equal(safeRedirectPath('/lobby?x=1'), '/lobby?x=1');
+    assert.equal(safeRedirectPath('/'), '/');
   });
 
   it('falls back to the lobby for anything else', () => {
@@ -136,7 +136,7 @@ describe('safeNext', () => {
       'javascript:alert(1)',
       ['/lobby'],
     ]) {
-      assert.equal(safeNext(bad), '/lobby', String(bad));
+      assert.equal(safeRedirectPath(bad), '/lobby', String(bad));
     }
   });
 });

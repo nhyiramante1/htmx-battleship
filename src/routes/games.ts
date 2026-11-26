@@ -29,7 +29,7 @@ const parseCell = (raw: unknown): Coord => {
 };
 
 // Tell everyone watching this game (and the lobby, when its summary changed).
-const announce = (game: Game, lobbyChanged: boolean): void => {
+const broadcastGameUpdate = (game: Game, lobbyChanged: boolean): void => {
   publish(`game:${game.id}`, game.version);
   if (lobbyChanged) {
     publish('lobby');
@@ -38,7 +38,7 @@ const announce = (game: Game, lobbyChanged: boolean): void => {
 
 // Answers a state-changing request. HTMX callers get just the updated panel;
 // plain form posts get a redirect (success) or the full page (failure).
-const respond = (
+const sendActionResult = (
   req: Request,
   res: Response,
   game: Game,
@@ -76,14 +76,14 @@ gameRoutes.post('/games/:id/join', requireName, (req, res, next) => {
     const updated = joinGame(game, viewer);
     if (updated !== game) {
       saveGame(updated);
-      announce(updated, true);
+      broadcastGameUpdate(updated, true);
     }
-    respond(req, res, updated, viewer, null);
+    sendActionResult(req, res, updated, viewer, null);
   } catch (error) {
     if (!(error instanceof GameError)) {
       throw error;
     }
-    respond(req, res, game, viewer, error);
+    sendActionResult(req, res, game, viewer, error);
   }
 });
 
@@ -97,13 +97,13 @@ gameRoutes.post('/games/:id/fire', requireName, (req, res, next) => {
   try {
     const updated = takeShot(game, viewer, parseCell(req.body?.cell));
     saveGame(updated);
-    announce(updated, updated.status === 'over');
-    respond(req, res, updated, viewer, null);
+    broadcastGameUpdate(updated, updated.status === 'over');
+    sendActionResult(req, res, updated, viewer, null);
   } catch (error) {
     if (!(error instanceof GameError)) {
       throw error;
     }
-    respond(req, res, game, viewer, error);
+    sendActionResult(req, res, game, viewer, error);
   }
 });
 

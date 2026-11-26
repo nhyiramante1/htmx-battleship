@@ -1,15 +1,15 @@
 import { Router } from 'express';
-import { cleanName, safeNext, setViewer, viewerOf } from '../identity.js';
+import { cleanName, safeRedirectPath, setViewer, viewerOf } from '../identity.js';
 import { namePage } from '../views.js';
 
 export const identityRoutes = Router();
 
 identityRoutes.get('/', (req, res) => {
-  res.send(namePage(viewerOf(req), safeNext(req.query.next), null).value);
+  res.send(namePage(viewerOf(req), safeRedirectPath(req.query.next), null).value);
 });
 
 identityRoutes.post('/name', (req, res) => {
-  const next = safeNext(req.body?.next);
+  const next = safeRedirectPath(req.body?.next);
   const name = cleanName(req.body?.name);
   if (name === null) {
     res

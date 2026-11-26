@@ -45,7 +45,7 @@ export const setViewer = (res: Response, name: string): void => {
 };
 
 // Only allow redirects to paths on this site.
-export const safeNext = (next: unknown): string => {
+export const safeRedirectPath = (next: unknown): string => {
   if (
     typeof next === 'string' &&
     next.startsWith('/') &&
