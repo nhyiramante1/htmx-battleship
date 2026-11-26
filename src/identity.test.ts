@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import { describe, it } from 'node:test';
-import { cleanName, parseCookies, requireName, safeRedirectPath, setViewer, viewerOf } from './identity.js';
+import { cleanName, parseCookies, safeRedirectPath, setViewer, viewerOf, withViewer } from './identity.js';
 
 const fakeRequest = (cookie: string | undefined, originalUrl = '/'): Request => {
   return {
@@ -163,28 +163,36 @@ describe('setViewer', () => {
   });
 });
 
-describe('requireName', () => {
-  it('calls next when a name is present', () => {
-    let nexted = false;
+describe('withViewer', () => {
+  it('calls the handler with the cleaned name and the same next function', () => {
+    const seen: string[] = [];
     const res = {
       redirect: () => {
         assert.fail('should not redirect');
       },
     } as unknown as Response;
-    requireName(fakeRequest('player=Ana'), res, () => {
-      nexted = true;
+    const next = (): void => {
+      assert.fail('should not call next itself');
+    };
+    const guarded = withViewer((_req, _res, viewer, handlerNext) => {
+      seen.push(viewer);
+      assert.equal(handlerNext, next);
     });
-    assert.ok(nexted);
+    guarded(fakeRequest('player=%20Ana%20%20Lee%20'), res, next);
+    assert.deepEqual(seen, ['Ana Lee']);
   });
 
-  it('redirects to the name form, remembering where the visitor was going', () => {
+  it('redirects to the name form without calling the handler, remembering where the visitor was going', () => {
     const redirects: string[] = [];
     const res = {
       redirect: (url: string) => {
         redirects.push(url);
       },
     } as unknown as Response;
-    requireName(fakeRequest(undefined, '/games/abc?x=1'), res, () => {
+    const guarded = withViewer(() => {
+      assert.fail('should not call the handler');
+    });
+    guarded(fakeRequest(undefined, '/games/abc?x=1'), res, () => {
       assert.fail('should not continue');
     });
     assert.deepEqual(redirects, ['/?next=%2Fgames%2Fabc%3Fx%3D1']);

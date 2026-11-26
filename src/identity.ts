@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 const COOKIE_NAME = 'player';
 const MAX_NAME_LENGTH = 24;
@@ -57,11 +57,24 @@ export const safeRedirectPath = (next: unknown): string => {
   return '/lobby';
 };
 
-// Page-route guard: anyone without a name is sent to pick one first.
-export const requireName = (req: Request, res: Response, next: NextFunction): void => {
-  if (viewerOf(req) === null) {
-    res.redirect(`/?next=${encodeURIComponent(req.originalUrl)}`);
-    return;
-  }
-  next();
+// A page-route handler that only runs for a visitor with a valid name.
+export type ViewerHandler = (
+  req: Request,
+  res: Response,
+  viewer: string,
+  next: NextFunction,
+) => void;
+
+// Page-route guard: anyone without a name is sent to pick one first. The name
+// is checked here and passed to `handler` as an argument, so TypeScript narrows
+// it to `string` and route handlers need no `as string` cast.
+export const withViewer = (handler: ViewerHandler): RequestHandler => {
+  return (req, res, next) => {
+    const viewer = viewerOf(req);
+    if (viewer === null) {
+      res.redirect(`/?next=${encodeURIComponent(req.originalUrl)}`);
+      return;
+    }
+    handler(req, res, viewer, next);
+  };
 };

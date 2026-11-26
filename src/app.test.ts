@@ -188,6 +188,21 @@ describe('identity and routing', () => {
     assert.match(await game.text(), /404/);
   });
 
+  it('checks the name before the game, so an unknown game without a name redirects', async () => {
+    const pages: [string, string][] = [
+      ['GET', '/games/deadbeef'],
+      ['POST', '/games/deadbeef/join'],
+      ['POST', '/games/deadbeef/fire'],
+    ];
+    for (const [method, path] of pages) {
+      const response = await request(path, {
+        method,
+      });
+      assert.equal(response.status, 302, `${method} ${path}`);
+      assert.equal(response.headers.get('location'), `/?next=${encodeURIComponent(path)}`);
+    }
+  });
+
   it('escapes display names in rendered pages', async () => {
     const name = '<img src=x on=1>';
     await createGameAs(name);

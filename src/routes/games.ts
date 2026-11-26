@@ -1,9 +1,9 @@
-import type { Request, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { Router } from 'express';
 import { joinGame, takeShot } from '../game/rules.js';
 import { GameError, type Coord, type Game } from '../game/types.js';
 import { publish, subscribe } from '../hub.js';
-import { requireName, viewerOf } from '../identity.js';
+import { viewerOf, withViewer } from '../identity.js';
 import { getGame, saveGame } from '../store.js';
 import { gamePage, gamePanel } from '../views/games.js';
 
@@ -13,8 +13,25 @@ const isHtmx = (req: Request): boolean => {
   return req.get('HX-Request') === 'true';
 };
 
-const gameIdOf = (req: Request): string => {
-  return String(req.params.id);
+const findGame = (req: Request): Game | undefined => {
+  return getGame(String(req.params.id));
+};
+
+// A page-route handler that only runs for a named viewer and an existing game.
+type GameHandler = (req: Request, res: Response, game: Game, viewer: string) => void;
+
+// The name is checked first (no name: redirect to the name page, even for an
+// unknown game), then the game (unknown id: fall through to the 404 page). Both
+// checked values are passed to `handler` as arguments.
+const withViewerAndGame = (handler: GameHandler): RequestHandler => {
+  return withViewer((req, res, viewer, next) => {
+    const game = findGame(req);
+    if (!game) {
+      next();
+      return;
+    }
+    handler(req, res, game, viewer);
+  });
 };
 
 // "3,4" -> {row: 3, col: 4}. Anything else is a bad request.
@@ -57,59 +74,53 @@ const sendActionResult = (
   }
 };
 
-gameRoutes.get('/games/:id', requireName, (req, res, next) => {
-  const game = getGame(gameIdOf(req));
-  if (!game) {
-    next();
-    return;
-  }
-  res.send(gamePage(game, viewerOf(req) as string).value);
-});
+gameRoutes.get(
+  '/games/:id',
+  withViewerAndGame((req, res, game, viewer) => {
+    res.send(gamePage(game, viewer).value);
+  }),
+);
 
-gameRoutes.post('/games/:id/join', requireName, (req, res, next) => {
-  const game = getGame(gameIdOf(req));
-  if (!game) {
-    next();
-    return;
-  }
-  const viewer = viewerOf(req) as string;
-  try {
-    const updated = joinGame(game, viewer);
-    if (updated !== game) {
+gameRoutes.post(
+  '/games/:id/join',
+  withViewerAndGame((req, res, game, viewer) => {
+    try {
+      const updated = joinGame(game, viewer);
+      if (updated !== game) {
+        saveGame(updated);
+        broadcastGameUpdate(updated, true);
+      }
+      sendActionResult(req, res, updated, viewer, null);
+    } catch (error) {
+      if (!(error instanceof GameError)) {
+        throw error;
+      }
+      sendActionResult(req, res, game, viewer, error);
+    }
+  }),
+);
+
+gameRoutes.post(
+  '/games/:id/fire',
+  withViewerAndGame((req, res, game, viewer) => {
+    try {
+      const updated = takeShot(game, viewer, parseCell(req.body?.cell));
       saveGame(updated);
-      broadcastGameUpdate(updated, true);
+      broadcastGameUpdate(updated, updated.status === 'over');
+      sendActionResult(req, res, updated, viewer, null);
+    } catch (error) {
+      if (!(error instanceof GameError)) {
+        throw error;
+      }
+      sendActionResult(req, res, game, viewer, error);
     }
-    sendActionResult(req, res, updated, viewer, null);
-  } catch (error) {
-    if (!(error instanceof GameError)) {
-      throw error;
-    }
-    sendActionResult(req, res, game, viewer, error);
-  }
-});
+  }),
+);
 
-gameRoutes.post('/games/:id/fire', requireName, (req, res, next) => {
-  const game = getGame(gameIdOf(req));
-  if (!game) {
-    next();
-    return;
-  }
-  const viewer = viewerOf(req) as string;
-  try {
-    const updated = takeShot(game, viewer, parseCell(req.body?.cell));
-    saveGame(updated);
-    broadcastGameUpdate(updated, updated.status === 'over');
-    sendActionResult(req, res, updated, viewer, null);
-  } catch (error) {
-    if (!(error instanceof GameError)) {
-      throw error;
-    }
-    sendActionResult(req, res, game, viewer, error);
-  }
-});
-
+// Not wrapped: an EventSource cannot follow a redirect to the name form, so the
+// order is game first (404), then name (401).
 gameRoutes.get('/games/:id/events', (req, res, next) => {
-  const game = getGame(gameIdOf(req));
+  const game = findGame(req);
   if (!game) {
     next();
     return;
