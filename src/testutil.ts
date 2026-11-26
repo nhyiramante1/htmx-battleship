@@ -1,4 +1,5 @@
-import { createGame, type Board, type Coord, type Game, type Rng } from './game.js';
+import { createGame } from './game/rules.js';
+import { GameError, type Board, type Coord, type Game, type Rng } from './game/types.js';
 
 // Small deterministic RNG (mulberry32) so placement tests are repeatable.
 export const seeded = (seed: number): Rng => {
@@ -28,6 +29,20 @@ export const destroyerBoard = (row = 0): Board => {
       },
     ],
     shots: [],
+  };
+};
+
+// For assert.throws: matches a GameError with this status (and message pattern).
+export const errorWithStatus = (
+  status: number,
+  pattern?: RegExp,
+): ((error: unknown) => boolean) => {
+  return (error: unknown): boolean => {
+    return (
+      error instanceof GameError &&
+      error.status === status &&
+      (pattern === undefined || pattern.test(error.message))
+    );
   };
 };
 

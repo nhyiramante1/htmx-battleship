@@ -1,5 +1,8 @@
-// Pure Battleship rules. No HTTP, no I/O, no mutation of inputs: every function
-// returns new state, which makes the rules easy to unit test.
+import { GameError, type Board, type CellView, type Coord, type Rng, type Ship, type ShotResult } from './types.js';
+
+// One player's grid: coordinates, placing the fleet, recording shots, and
+// deciding what a viewer may see. Knows nothing about turns or players. No HTTP
+// and no mutation of inputs: every function returns new state.
 
 export const BOARD_SIZE = 10;
 
@@ -25,63 +28,6 @@ export const FLEET: ReadonlyArray<{ name: string; length: number }> = [
     length: 2,
   },
 ];
-
-export interface Coord {
-  row: number;
-  col: number;
-}
-
-export interface Ship {
-  name: string;
-  cells: Coord[];
-}
-
-export interface Board {
-  ships: Ship[];
-  shots: Coord[];
-}
-
-export interface Player {
-  name: string;
-  board: Board;
-}
-
-export type GameStatus = 'waiting' | 'playing' | 'over';
-
-export interface Game {
-  id: string;
-  creator: string;
-  players: Player[];
-  // Index into `players` of whoever fires next.
-  turn: number;
-  status: GameStatus;
-  winner: string | null;
-  // Bumped on every change; used as the SSE event id.
-  version: number;
-  // Human-readable summary of the latest action.
-  message: string;
-  createdAt: number;
-}
-
-export type Rng = () => number;
-
-export type ShotOutcome = 'miss' | 'hit' | 'sunk';
-
-export interface ShotResult {
-  outcome: ShotOutcome;
-  shipName: string | null;
-}
-
-export type CellView = 'water' | 'ship' | 'hit' | 'miss' | 'sunk';
-
-export class GameError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
 
 // ---------- coordinates ----------
 
@@ -225,112 +171,4 @@ export const viewBoard = (board: Board, revealShips: boolean): CellView[][] => {
     }
   }
   return grid;
-};
-
-// ---------- games ----------
-
-export const createGame = (id: string, creator: string, rng: Rng = Math.random): Game => {
-  return {
-    id,
-    creator,
-    players: [
-      {
-        name: creator,
-        board: newBoard(rng),
-      },
-    ],
-    turn: 0,
-    status: 'waiting',
-    winner: null,
-    version: 1,
-    message: `${creator} created the game.`,
-    createdAt: Date.now(),
-  };
-};
-
-// Index of the named player in `game.players`, or -1 for a spectator.
-export const seatOf = (game: Game, name: string | null): number => {
-  if (name === null) {
-    return -1;
-  }
-  return game.players.findIndex((player) => player.name === name);
-};
-
-export const joinGame = (game: Game, name: string, rng: Rng = Math.random): Game => {
-  if (seatOf(game, name) !== -1) {
-    return game;
-  }
-  if (game.status !== 'waiting' || game.players.length >= 2) {
-    throw new GameError(409, 'This game already has two players.');
-  }
-  return {
-    ...game,
-    players: [
-      ...game.players,
-      {
-        name,
-        board: newBoard(rng),
-      },
-    ],
-    status: 'playing',
-    turn: 0,
-    version: game.version + 1,
-    message: `${name} joined. ${game.players[0].name} fires first.`,
-  };
-};
-
-// Takes one shot for `shooter`: checks the game status, the seat, and the turn,
-// records the shot on the defender's board, then passes the turn or ends the game.
-export const takeShot =(game: Game, shooter: string, target: Coord): Game => {
-  if (game.status === 'waiting') {
-    throw new GameError(409, 'Waiting for an opponent to join.');
-  }
-  if (game.status === 'over') {
-    throw new GameError(409, 'The game is over.');
-  }
-  const seat = seatOf(game, shooter);
-  if (seat === -1) {
-    throw new GameError(403, 'Spectators cannot fire.');
-  }
-  if (seat !== game.turn) {
-    throw new GameError(409, 'It is not your turn.');
-  }
-
-  const defenderSeat = 1 - seat;
-  const { board, result } = recordShot(game.players[defenderSeat].board, target);
-  const players = game.players.map((player, index) => {
-    if (index === defenderSeat) {
-      return {
-        ...player,
-        board,
-      };
-    }
-    return player;
-  });
-
-  const where = coordLabel(target);
-  let message = `${shooter} fired at ${where}: miss.`;
-  if (result.outcome === 'hit') {
-    message = `${shooter} fired at ${where}: hit!`;
-  } else if (result.outcome === 'sunk') {
-    message = `${shooter} fired at ${where} and sunk the ${result.shipName}!`;
-  }
-
-  if (allShipsSunk(board)) {
-    return {
-      ...game,
-      players,
-      status: 'over',
-      winner: shooter,
-      version: game.version + 1,
-      message: `${message} ${shooter} wins!`,
-    };
-  }
-  return {
-    ...game,
-    players,
-    turn: defenderSeat,
-    version: game.version + 1,
-    message,
-  };
 };

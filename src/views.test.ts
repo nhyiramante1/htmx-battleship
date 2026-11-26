@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createGame, joinGame, takeShot, type Game } from './game.js';
+import { createGame, joinGame, takeShot } from './game/rules.js';
+import type { Game } from './game/types.js';
 import {
   errorPage,
   gamePage,

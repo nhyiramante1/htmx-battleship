@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Game } from './game.js';
+import type { Game } from './game/types.js';
 
 // In-memory storage.
 const games = new Map<string, Game>();

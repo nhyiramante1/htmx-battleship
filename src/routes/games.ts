@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
-import { GameError, joinGame, takeShot, type Coord, type Game } from '../game.js';
+import { joinGame, takeShot } from '../game/rules.js';
+import { GameError, type Coord, type Game } from '../game/types.js';
 import { publish, subscribe } from '../hub.js';
 import { requireName, viewerOf } from '../identity.js';
 import { getGame, saveGame } from '../store.js';

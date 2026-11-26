@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { createGame, type Game } from './game.js';
+import { createGame } from './game/rules.js';
+import type { Game } from './game/types.js';
 import { clearGames, getGame, listGames, newGameId, saveGame } from './store.js';
 import { seeded } from './testutil.js';
 

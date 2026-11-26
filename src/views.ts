@@ -1,11 +1,6 @@
-import {
-  BOARD_SIZE,
-  coordLabel,
-  seatOf,
-  viewBoard,
-  type CellView,
-  type Game,
-} from './game.js';
+import { BOARD_SIZE, coordLabel, viewBoard } from './game/board.js';
+import { seatOf } from './game/rules.js';
+import type { CellView, Game } from './game/types.js';
 import { html, SafeHtml } from './html.js';
 
 // Server-side views. Each function returns HTML for one page or fragment.

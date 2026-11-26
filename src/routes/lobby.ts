@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createGame } from '../game.js';
+import { createGame } from '../game/rules.js';
 import { subscribe, publish } from '../hub.js';
 import { requireName, viewerOf } from '../identity.js';
 import { listGames, newGameId, saveGame } from '../store.js';
