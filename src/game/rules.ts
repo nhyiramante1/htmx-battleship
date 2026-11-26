@@ -55,9 +55,11 @@ export const joinGame = (game: Game, name: string, rng: Rng = Math.random): Game
   };
 };
 
-// Takes one shot for `shooter`: checks the game status, the seat, and the turn,
-// records the shot on the defender's board, then passes the turn or ends the game.
-export const takeShot = (game: Game, shooter: string, target: Coord): Game => {
+// Checks that `shooter` may fire right now and returns their seat. Throws a
+// GameError if the game has not started or is over (409), if `shooter` is a
+// spectator (403), or if it is the other player's turn (409). The order matters:
+// a spectator in a finished game is told the game is over.
+const requireShooterSeat = (game: Game, shooter: string): number => {
   if (game.status === 'waiting') {
     throw new GameError(409, 'Waiting for an opponent to join.');
   }
@@ -71,7 +73,13 @@ export const takeShot = (game: Game, shooter: string, target: Coord): Game => {
   if (seat !== game.turn) {
     throw new GameError(409, 'It is not your turn.');
   }
+  return seat;
+};
 
+// Takes one shot for `shooter`: records it on the defender's board, then passes
+// the turn or ends the game.
+export const takeShot = (game: Game, shooter: string, target: Coord): Game => {
+  const seat = requireShooterSeat(game, shooter);
   const defenderSeat = 1 - seat;
   const { board, result } = recordShot(game.players[defenderSeat].board, target);
   const players = game.players.map((player, index) => {
