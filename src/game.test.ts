@@ -5,17 +5,17 @@ import {
   FLEET,
   GameError,
   coordLabel,
+  allShipsSunk,
   createGame,
-  fire,
-  fireAt,
   inBounds,
-  isOver,
   isSunk,
   joinGame,
   newBoard,
   placeShips,
+  recordShot,
   sameCoord,
   seatOf,
+  takeShot,
   viewBoard,
   type Board,
   type Coord,
@@ -54,7 +54,7 @@ describe('placeShips', () => {
   });
 });
 
-describe('fire', () => {
+describe('recordShot', () => {
   const board: Board = {
     ships: [
       {
@@ -75,7 +75,7 @@ describe('fire', () => {
   };
 
   it('reports a miss', () => {
-    const { result } = fire(board, {
+    const { result } = recordShot(board, {
       row: 5,
       col: 5,
     });
@@ -83,22 +83,22 @@ describe('fire', () => {
   });
 
   it('reports a hit, then a sunk ship', () => {
-    const first = fire(board, {
+    const first = recordShot(board, {
       row: 0,
       col: 0,
     });
     assert.equal(first.result.outcome, 'hit');
-    const second = fire(first.board, {
+    const second = recordShot(first.board, {
       row: 0,
       col: 1,
     });
     assert.equal(second.result.outcome, 'sunk');
     assert.equal(second.result.shipName, 'Destroyer');
-    assert.ok(isOver(second.board));
+    assert.ok(allShipsSunk(second.board));
   });
 
   it('does not mutate the original board', () => {
-    fire(board, {
+    recordShot(board, {
       row: 0,
       col: 0,
     });
@@ -108,20 +108,20 @@ describe('fire', () => {
   it('rejects out-of-bounds and repeated shots', () => {
     assert.throws(
       () => {
-        fire(board, {
+        recordShot(board, {
           row: 10,
           col: 0,
         });
       },
       (error: unknown) => error instanceof GameError && error.status === 400,
     );
-    const { board: after } = fire(board, {
+    const { board: after } = recordShot(board, {
       row: 3,
       col: 3,
     });
     assert.throws(
       () => {
-        fire(after, {
+        recordShot(after, {
           row: 3,
           col: 3,
         });
@@ -227,11 +227,11 @@ describe('game flow', () => {
       row: 0,
       col: 0,
     };
-    assert.throws(() => fireAt(createGame('g1', 'Ana'), 'Ana', target), /Waiting/);
+    assert.throws(() => takeShot(createGame('g1', 'Ana'), 'Ana', target), /Waiting/);
     const game = started();
-    assert.throws(() => fireAt(game, 'Ben', target), /not your turn/);
-    assert.throws(() => fireAt(game, 'Cy', target), /Spectators/);
-    assert.equal(fireAt(game, 'Ana', target).turn, 1);
+    assert.throws(() => takeShot(game, 'Ben', target), /not your turn/);
+    assert.throws(() => takeShot(game, 'Cy', target), /Spectators/);
+    assert.equal(takeShot(game, 'Ana', target).turn, 1);
   });
 
   it('ends the game when all ships are sunk', () => {
@@ -251,14 +251,14 @@ describe('game flow', () => {
     }
     // Ana sinks everything; Ben burns shots on distinct cells of Ana's board.
     targets.forEach((cell, index) => {
-      game = fireAt(game, 'Ana', cell);
+      game = takeShot(game, 'Ana', cell);
       if (game.status === 'playing') {
-        game = fireAt(game, 'Ben', misses[index]);
+        game = takeShot(game, 'Ben', misses[index]);
       }
     });
     assert.equal(game.status, 'over');
     assert.equal(game.winner, 'Ana');
-    assert.throws(() => fireAt(game, 'Ben', misses[40]), /over/);
+    assert.throws(() => takeShot(game, 'Ben', misses[40]), /over/);
   });
 });
 
@@ -376,7 +376,7 @@ describe('newBoard', () => {
   });
 });
 
-describe('isSunk and isOver', () => {
+describe('isSunk and allShipsSunk', () => {
   it('needs every cell of a ship to be hit', () => {
     const board = destroyerBoard();
     const ship = board.ships[0];
@@ -406,9 +406,9 @@ describe('isSunk and isOver', () => {
       ships: [...destroyerBoard(0).ships, ...destroyerBoard(5).ships],
       shots: [at(0, 0), at(0, 1)],
     };
-    assert.ok(!isOver(board));
+    assert.ok(!allShipsSunk(board));
     assert.ok(
-      isOver({
+      allShipsSunk({
         ...board,
         shots: [...board.shots, at(5, 0), at(5, 1)],
       }),
@@ -416,37 +416,37 @@ describe('isSunk and isOver', () => {
   });
 
   it('is not over on a fresh board', () => {
-    assert.ok(!isOver(newBoard(seeded(4))));
+    assert.ok(!allShipsSunk(newBoard(seeded(4))));
   });
 });
 
-describe('fire edge cases', () => {
+describe('recordShot edge cases', () => {
   const board = destroyerBoard();
 
   it('rejects every kind of off-board target with 400', () => {
     for (const target of [at(-1, 0), at(0, -1), at(0, 10), at(1.5, 1), at(Number.NaN, 0)]) {
-      assert.throws(() => fire(board, target), errorWithStatus(400, /off the board/));
+      assert.throws(() => recordShot(board, target), errorWithStatus(400, /off the board/));
     }
   });
 
   it('names the cell in the repeated-shot error', () => {
-    const { board: after } = fire(board, at(2, 2));
-    assert.throws(() => fire(after, at(2, 2)), errorWithStatus(409, /C3/));
+    const { board: after } = recordShot(board, at(2, 2));
+    assert.throws(() => recordShot(after, at(2, 2)), errorWithStatus(409, /C3/));
   });
 
   it('rejects a repeat shot at a hit cell too', () => {
-    const { board: after } = fire(board, at(0, 0));
-    assert.throws(() => fire(after, at(0, 0)), errorWithStatus(409));
+    const { board: after } = recordShot(board, at(0, 0));
+    assert.throws(() => recordShot(after, at(0, 0)), errorWithStatus(409));
   });
 
   it('reports the ship name on a hit and null on a miss', () => {
-    assert.equal(fire(board, at(0, 0)).result.shipName, 'Destroyer');
-    assert.equal(fire(board, at(7, 7)).result.shipName, null);
+    assert.equal(recordShot(board, at(0, 0)).result.shipName, 'Destroyer');
+    assert.equal(recordShot(board, at(7, 7)).result.shipName, null);
   });
 
   it('appends shots in order and leaves the ships untouched', () => {
-    const first = fire(board, at(1, 1));
-    const second = fire(first.board, at(2, 2));
+    const first = recordShot(board, at(1, 1));
+    const second = recordShot(first.board, at(2, 2));
     assert.deepEqual(second.board.shots, [at(1, 1), at(2, 2)]);
     assert.equal(second.board.ships, board.ships);
   });
@@ -456,11 +456,11 @@ describe('fire edge cases', () => {
       ships: [...destroyerBoard(0).ships, ...destroyerBoard(5).ships],
       shots: [],
     };
-    const first = fire(twoShips, at(0, 0));
+    const first = recordShot(twoShips, at(0, 0));
     assert.equal(first.result.outcome, 'hit');
-    const second = fire(first.board, at(0, 1));
+    const second = recordShot(first.board, at(0, 1));
     assert.equal(second.result.outcome, 'sunk');
-    assert.ok(!isOver(second.board));
+    assert.ok(!allShipsSunk(second.board));
   });
 });
 
@@ -573,57 +573,57 @@ describe('game creation and joining', () => {
   });
 });
 
-describe('fireAt', () => {
+describe('takeShot', () => {
   it('passes the turn after a miss and describes it', () => {
-    const next = fireAt(duel(), 'Ana', at(5, 5));
+    const next = takeShot(duel(), 'Ana', at(5, 5));
     assert.equal(next.turn, 1);
     assert.equal(next.message, 'Ana fired at F6: miss.');
     assert.equal(next.status, 'playing');
   });
 
   it('passes the turn after a hit and describes it', () => {
-    const next = fireAt(duel(), 'Ana', at(0, 0));
+    const next = takeShot(duel(), 'Ana', at(0, 0));
     assert.equal(next.turn, 1);
     assert.equal(next.message, 'Ana fired at A1: hit!');
   });
 
   it('announces a sunk ship by name', () => {
-    let game = fireAt(duel(), 'Ana', at(0, 0));
-    game = fireAt(game, 'Ben', at(5, 5));
+    let game = takeShot(duel(), 'Ana', at(0, 0));
+    game = takeShot(game, 'Ben', at(5, 5));
     assert.equal(game.turn, 0);
     // Destroyer is the only ship, so sinking it also ends the game.
-    game = fireAt(game, 'Ana', at(0, 1));
+    game = takeShot(game, 'Ana', at(0, 1));
     assert.equal(game.message, 'Ana fired at B1 and sunk the Destroyer! Ana wins!');
   });
 
   it('ends the game on the final hit and does not pass the turn', () => {
-    let game = fireAt(duel(), 'Ana', at(0, 0));
-    game = fireAt(game, 'Ben', at(5, 5));
-    game = fireAt(game, 'Ana', at(0, 1));
+    let game = takeShot(duel(), 'Ana', at(0, 0));
+    game = takeShot(game, 'Ben', at(5, 5));
+    game = takeShot(game, 'Ana', at(0, 1));
     assert.equal(game.status, 'over');
     assert.equal(game.winner, 'Ana');
     assert.equal(game.turn, 0);
   });
 
   it('lets the second player win too', () => {
-    let game = fireAt(duel(), 'Ana', at(5, 5));
-    game = fireAt(game, 'Ben', at(0, 0));
-    game = fireAt(game, 'Ana', at(6, 6));
-    game = fireAt(game, 'Ben', at(0, 1));
+    let game = takeShot(duel(), 'Ana', at(5, 5));
+    game = takeShot(game, 'Ben', at(0, 0));
+    game = takeShot(game, 'Ana', at(6, 6));
+    game = takeShot(game, 'Ben', at(0, 1));
     assert.equal(game.status, 'over');
     assert.equal(game.winner, 'Ben');
   });
 
   it('bumps the version on every shot', () => {
     const game = duel();
-    const next = fireAt(game, 'Ana', at(5, 5));
+    const next = takeShot(game, 'Ana', at(5, 5));
     assert.equal(next.version, game.version + 1);
-    assert.equal(fireAt(next, 'Ben', at(5, 5)).version, game.version + 2);
+    assert.equal(takeShot(next, 'Ben', at(5, 5)).version, game.version + 2);
   });
 
   it('records the shot only on the defender board and does not mutate the input', () => {
     const game = duel();
-    const next = fireAt(game, 'Ana', at(5, 5));
+    const next = takeShot(game, 'Ana', at(5, 5));
     assert.deepEqual(next.players[1].board.shots, [at(5, 5)]);
     assert.deepEqual(next.players[0].board.shots, []);
     assert.deepEqual(game.players[1].board.shots, []);
@@ -632,31 +632,31 @@ describe('fireAt', () => {
 
   it('rejects the wrong player, a spectator, and a second shot in a row', () => {
     const game = duel();
-    assert.throws(() => fireAt(game, 'Ben', at(5, 5)), errorWithStatus(409, /not your turn/));
-    assert.throws(() => fireAt(game, 'Cy', at(5, 5)), errorWithStatus(403));
-    const after = fireAt(game, 'Ana', at(5, 5));
-    assert.throws(() => fireAt(after, 'Ana', at(6, 6)), errorWithStatus(409, /not your turn/));
+    assert.throws(() => takeShot(game, 'Ben', at(5, 5)), errorWithStatus(409, /not your turn/));
+    assert.throws(() => takeShot(game, 'Cy', at(5, 5)), errorWithStatus(403));
+    const after = takeShot(game, 'Ana', at(5, 5));
+    assert.throws(() => takeShot(after, 'Ana', at(6, 6)), errorWithStatus(409, /not your turn/));
   });
 
   it('rejects off-board and repeated shots without changing the game', () => {
     const game = duel();
-    assert.throws(() => fireAt(game, 'Ana', at(10, 0)), errorWithStatus(400));
-    const after = fireAt(fireAt(game, 'Ana', at(5, 5)), 'Ben', at(5, 5));
-    assert.throws(() => fireAt(after, 'Ana', at(5, 5)), errorWithStatus(409, /already fired/));
+    assert.throws(() => takeShot(game, 'Ana', at(10, 0)), errorWithStatus(400));
+    const after = takeShot(takeShot(game, 'Ana', at(5, 5)), 'Ben', at(5, 5));
+    assert.throws(() => takeShot(after, 'Ana', at(5, 5)), errorWithStatus(409, /already fired/));
     assert.equal(after.turn, 0);
     assert.equal(after.players[1].board.shots.length, 1);
   });
 
   it('rejects shots before an opponent joins, naming the waiting state', () => {
     const waiting = createGame('g', 'Ana', seeded(1));
-    assert.throws(() => fireAt(waiting, 'Ana', at(0, 0)), errorWithStatus(409, /Waiting/));
+    assert.throws(() => takeShot(waiting, 'Ana', at(0, 0)), errorWithStatus(409, /Waiting/));
   });
 
   it('rejects shots after the game is over, even from spectators', () => {
-    let game = fireAt(duel(), 'Ana', at(0, 0));
-    game = fireAt(game, 'Ben', at(5, 5));
-    game = fireAt(game, 'Ana', at(0, 1));
-    assert.throws(() => fireAt(game, 'Ben', at(5, 6)), errorWithStatus(409, /over/));
-    assert.throws(() => fireAt(game, 'Cy', at(5, 6)), errorWithStatus(409, /over/));
+    let game = takeShot(duel(), 'Ana', at(0, 0));
+    game = takeShot(game, 'Ben', at(5, 5));
+    game = takeShot(game, 'Ana', at(0, 1));
+    assert.throws(() => takeShot(game, 'Ben', at(5, 6)), errorWithStatus(409, /over/));
+    assert.throws(() => takeShot(game, 'Cy', at(5, 6)), errorWithStatus(409, /over/));
   });
 });

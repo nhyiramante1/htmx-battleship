@@ -155,12 +155,13 @@ export const isSunk = (board: Board, ship: Ship): boolean => {
   return ship.cells.every((cell) => wasShot(board, cell));
 };
 
-export const isOver = (board: Board): boolean => {
+export const allShipsSunk = (board: Board): boolean => {
   return board.ships.every((ship) => isSunk(board, ship));
 };
 
-// Fires at a coordinate and returns the new board plus what happened.
-export const fire = (
+// Records one shot on a board and returns the new board plus what happened.
+// Board level only: turn order and game status are checked by `takeShot`.
+export const recordShot = (
   board: Board,
   target: Coord,
 ): { board: Board; result: ShotResult } => {
@@ -278,14 +279,16 @@ export const joinGame = (game: Game, name: string, rng: Rng = Math.random): Game
   };
 };
 
-export const fireAt = (game: Game, name: string, target: Coord): Game => {
+// Takes one shot for `shooter`: checks the game status, the seat, and the turn,
+// records the shot on the defender's board, then passes the turn or ends the game.
+export const takeShot =(game: Game, shooter: string, target: Coord): Game => {
   if (game.status === 'waiting') {
     throw new GameError(409, 'Waiting for an opponent to join.');
   }
   if (game.status === 'over') {
     throw new GameError(409, 'The game is over.');
   }
-  const seat = seatOf(game, name);
+  const seat = seatOf(game, shooter);
   if (seat === -1) {
     throw new GameError(403, 'Spectators cannot fire.');
   }
@@ -294,7 +297,7 @@ export const fireAt = (game: Game, name: string, target: Coord): Game => {
   }
 
   const defenderSeat = 1 - seat;
-  const { board, result } = fire(game.players[defenderSeat].board, target);
+  const { board, result } = recordShot(game.players[defenderSeat].board, target);
   const players = game.players.map((player, index) => {
     if (index === defenderSeat) {
       return {
@@ -306,21 +309,21 @@ export const fireAt = (game: Game, name: string, target: Coord): Game => {
   });
 
   const where = coordLabel(target);
-  let message = `${name} fired at ${where}: miss.`;
+  let message = `${shooter} fired at ${where}: miss.`;
   if (result.outcome === 'hit') {
-    message = `${name} fired at ${where}: hit!`;
+    message = `${shooter} fired at ${where}: hit!`;
   } else if (result.outcome === 'sunk') {
-    message = `${name} fired at ${where} and sunk the ${result.shipName}!`;
+    message = `${shooter} fired at ${where} and sunk the ${result.shipName}!`;
   }
 
-  if (isOver(board)) {
+  if (allShipsSunk(board)) {
     return {
       ...game,
       players,
       status: 'over',
-      winner: name,
+      winner: shooter,
       version: game.version + 1,
-      message: `${message} ${name} wins!`,
+      message: `${message} ${shooter} wins!`,
     };
   }
   return {

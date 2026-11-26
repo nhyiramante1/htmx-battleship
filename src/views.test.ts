@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createGame, fireAt, joinGame, type Game } from './game.js';
+import { createGame, joinGame, takeShot, type Game } from './game.js';
 import {
   errorPage,
   gamePage,
@@ -27,9 +27,9 @@ const playing = (): Game => {
 };
 
 const finished = (): Game => {
-  let game = fireAt(duel(), 'Ana', at(0, 0));
-  game = fireAt(game, 'Ben', at(5, 5));
-  return fireAt(game, 'Ana', at(0, 1));
+  let game = takeShot(duel(), 'Ana', at(0, 0));
+  game = takeShot(game, 'Ben', at(5, 5));
+  return takeShot(game, 'Ana', at(0, 1));
 };
 
 describe('layoutPage', () => {
@@ -174,8 +174,8 @@ describe('gamePanel', () => {
 
   it('removes a cell from the fireable set once it has been shot', () => {
     // Ana shoots, Ben shoots back; now it is Ana's turn again with one cell used.
-    let game = fireAt(playing(), 'Ana', at(0, 0));
-    game = fireAt(game, 'Ben', at(5, 5));
+    let game = takeShot(playing(), 'Ana', at(0, 0));
+    game = takeShot(game, 'Ben', at(5, 5));
     const panel = gamePanel(game, 'Ana').value;
     assert.equal(count(panel, /cell--fireable/g), 99);
     assert.ok(!panel.includes('value="0,0"'));
@@ -211,7 +211,7 @@ describe('gamePanel', () => {
   });
 
   it('shows the latest message', () => {
-    const game = fireAt(playing(), 'Ana', at(0, 0));
+    const game = takeShot(playing(), 'Ana', at(0, 0));
     assert.ok(gamePanel(game, 'Ben').value.includes(game.message));
   });
 

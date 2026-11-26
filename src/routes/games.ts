@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { Router } from 'express';
-import { fireAt, GameError, joinGame, type Coord, type Game } from '../game.js';
+import { GameError, joinGame, takeShot, type Coord, type Game } from '../game.js';
 import { publish, subscribe } from '../hub.js';
 import { requireName, viewerOf } from '../identity.js';
 import { getGame, saveGame } from '../store.js';
@@ -95,7 +95,7 @@ gameRoutes.post('/games/:id/fire', requireName, (req, res, next) => {
   }
   const viewer = viewerOf(req) as string;
   try {
-    const updated = fireAt(game, viewer, parseCell(req.body?.cell));
+    const updated = takeShot(game, viewer, parseCell(req.body?.cell));
     saveGame(updated);
     announce(updated, updated.status === 'over');
     respond(req, res, updated, viewer, null);
