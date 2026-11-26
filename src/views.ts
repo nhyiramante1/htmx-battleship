@@ -89,7 +89,7 @@ export const namePage = (
 
 // ---------- lobby ----------
 
-const statusLabel = (game: Game): string => {
+const lobbyStatusLabel = (game: Game): string => {
   if (game.status === 'waiting') {
     return 'Waiting for an opponent';
   }
@@ -120,7 +120,7 @@ export const lobbyList = (games: Game[], viewer: string | null): SafeHtml => {
       return html`<li class="game-row">
         <div>
           <strong>${game.players.map((player) => player.name).join(' vs ')}</strong>
-          <span class="muted">${statusLabel(game)}</span>
+          <span class="muted">${lobbyStatusLabel(game)}</span>
         </div>
         ${lobbyAction(game, viewer)}
       </li>`;
@@ -216,7 +216,7 @@ const boardHtml = (title: string, cells: CellView[][], fireable: boolean): SafeH
   </section>`;
 };
 
-const statusText = (game: Game, seat: number): string => {
+const gameStatusText = (game: Game, seat: number): string => {
   if (game.status === 'waiting') {
     return 'Waiting for an opponent to join…';
   }
@@ -265,7 +265,7 @@ export const gamePanel = (
           </form>`}`;
   }
 
-  return html`<p class="status" aria-live="polite">${statusText(game, seat)}</p>
+  return html`<p class="status" aria-live="polite">${gameStatusText(game, seat)}</p>
     <p class="muted">${game.message}</p>
     ${notice === null ? '' : html`<p class="notice notice--error" role="alert">${notice}</p>`}
     ${seat === -1 && game.status === 'waiting' && viewer !== null
