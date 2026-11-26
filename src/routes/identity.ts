@@ -17,7 +17,7 @@ identityRoutes.post('/name', (req, res) => {
       .send(namePage(viewerOf(req), next, 'Please enter a name of 1 to 24 characters.').value);
     return;
   }
-  setViewer(res, name);
+  setViewer(req, res, name);
   // Post/Redirect/Get: a refresh after submitting will not resubmit the form.
   res.redirect(303, next);
 });

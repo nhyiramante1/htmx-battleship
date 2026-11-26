@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import { describe, it } from 'node:test';
-import { cleanName, parseCookies, safeRedirectPath, setViewer, viewerOf, withViewer } from './identity.js';
+import { randomUUID } from 'node:crypto';
+import {
+  cleanName,
+  parseCookies,
+  safeRedirectPath,
+  setViewer,
+  viewerOf,
+  withViewer,
+} from './identity.js';
 
 const fakeRequest = (cookie: string | undefined, originalUrl = '/'): Request => {
   return {
@@ -10,6 +18,29 @@ const fakeRequest = (cookie: string | undefined, originalUrl = '/'): Request => 
     },
     originalUrl,
   } as unknown as Request;
+};
+
+interface CookieCall {
+  name: string;
+  value: string;
+  options: unknown;
+}
+
+// Calls setViewer with fake objects and returns the cookie it set.
+const signIn = (name: string, cookieHeader?: string): CookieCall => {
+  const calls: CookieCall[] = [];
+  const res = {
+    cookie: (cookieName: string, value: string, options: unknown) => {
+      calls.push({
+        name: cookieName,
+        value,
+        options,
+      });
+    },
+  } as unknown as Response;
+  setViewer(fakeRequest(cookieHeader), res, name);
+  assert.equal(calls.length, 1);
+  return calls[0];
 };
 
 describe('parseCookies', () => {
@@ -100,19 +131,26 @@ describe('cleanName', () => {
 });
 
 describe('viewerOf', () => {
-  it('reads the player cookie', () => {
-    assert.equal(viewerOf(fakeRequest('player=Ana')), 'Ana');
+  it('finds the name for a session the server issued', () => {
+    const { value } = signIn('Ana');
+    assert.equal(viewerOf(fakeRequest(`session=${value}`)), 'Ana');
   });
 
-  it('is null without a cookie or with an invalid name', () => {
+  it('is null without a cookie or for a session id the server never issued', () => {
     assert.equal(viewerOf(fakeRequest(undefined)), null);
     assert.equal(viewerOf(fakeRequest('other=1')), null);
-    assert.equal(viewerOf(fakeRequest(`player=${'a'.repeat(40)}`)), null);
-    assert.equal(viewerOf(fakeRequest('player=%00')), null);
+    assert.equal(viewerOf(fakeRequest(`session=${randomUUID()}`)), null);
+    assert.equal(viewerOf(fakeRequest('session=')), null);
+  });
+
+  it('ignores a forged name cookie in the old format', () => {
+    signIn('Alice');
+    assert.equal(viewerOf(fakeRequest('player=Alice')), null);
   });
 
   it('ignores other cookies around it', () => {
-    assert.equal(viewerOf(fakeRequest('a=1; player=Ben; b=2')), 'Ben');
+    const { value } = signIn('Ben');
+    assert.equal(viewerOf(fakeRequest(`a=1; session=${value}; b=2`)), 'Ben');
   });
 });
 
@@ -142,29 +180,40 @@ describe('safeRedirectPath', () => {
 });
 
 describe('setViewer', () => {
-  it('sets a lax, site-wide cookie', () => {
-    const calls: unknown[][] = [];
-    const res = {
-      cookie: (...args: unknown[]) => {
-        calls.push(args);
-      },
-    } as unknown as Response;
-    setViewer(res, 'Ana');
-    assert.deepEqual(calls, [
-      [
-        'player',
-        'Ana',
-        {
-          sameSite: 'lax',
-          path: '/',
-        },
-      ],
-    ]);
+  it('sets an httpOnly, lax, site-wide session cookie holding a random id, not the name', () => {
+    const cookie = signIn('Ana');
+    assert.equal(cookie.name, 'session');
+    assert.match(cookie.value, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.ok(!cookie.value.includes('Ana'));
+    assert.deepEqual(cookie.options, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+    });
+  });
+
+  it('gives each new visitor a different session id', () => {
+    assert.notEqual(signIn('Ana').value, signIn('Ana').value);
+  });
+
+  it('keeps the same session id when a visitor changes their name', () => {
+    const first = signIn('Ana');
+    const renamed = signIn('Sarah', `session=${first.value}`);
+    assert.equal(renamed.value, first.value);
+    assert.equal(viewerOf(fakeRequest(`session=${first.value}`)), 'Sarah');
+  });
+
+  it('issues a new id instead of adopting one the server never issued', () => {
+    const made = randomUUID();
+    const cookie = signIn('Ana', `session=${made}`);
+    assert.notEqual(cookie.value, made);
+    assert.equal(viewerOf(fakeRequest(`session=${made}`)), null);
   });
 });
 
 describe('withViewer', () => {
-  it('calls the handler with the cleaned name and the same next function', () => {
+  it('calls the handler with the session name and the same next function', () => {
+    const { value } = signIn('Ana Lee');
     const seen: string[] = [];
     const res = {
       redirect: () => {
@@ -178,7 +227,7 @@ describe('withViewer', () => {
       seen.push(viewer);
       assert.equal(handlerNext, next);
     });
-    guarded(fakeRequest('player=%20Ana%20%20Lee%20'), res, next);
+    guarded(fakeRequest(`session=${value}`), res, next);
     assert.deepEqual(seen, ['Ana Lee']);
   });
 

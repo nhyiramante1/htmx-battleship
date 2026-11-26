@@ -1,7 +1,18 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 
-const COOKIE_NAME = 'player';
+// The browser holds only an opaque, random session id. The display name lives
+// here on the server, so editing the cookie cannot make you someone else: an id
+// the server never issued simply finds no session.
+const COOKIE_NAME = 'session';
 const MAX_NAME_LENGTH = 24;
+
+// Session id -> display name. In memory, like the games: a restart clears both.
+const sessions = new Map<string, string>();
+
+const sessionIdOf = (req: Request): string | undefined => {
+  return parseCookies(req.headers.cookie)[COOKIE_NAME];
+};
 
 export const parseCookies = (header: string | undefined): Record<string, string> => {
   const cookies: Record<string, string> = {};
@@ -33,15 +44,32 @@ export const cleanName = (raw: unknown): string | null => {
   return name;
 };
 
+// The display name for this request's session, or null if it has none.
 export const viewerOf = (req: Request): string | null => {
-  return cleanName(parseCookies(req.headers.cookie)[COOKIE_NAME]);
+  const sessionId = sessionIdOf(req);
+  if (sessionId === undefined) {
+    return null;
+  }
+  return sessions.get(sessionId) ?? null;
 };
 
-export const setViewer = (res: Response, name: string): void => {
-  res.cookie(COOKIE_NAME, name, {
+// Gives this browser the (already cleaned) name. An existing session keeps its
+// id and only changes its name; otherwise a new random session id is issued.
+// httpOnly: page scripts cannot read the id, since it works like a password.
+export const setViewer = (req: Request, res: Response, name: string): void => {
+  const existing = sessionIdOf(req);
+  const sessionId = existing !== undefined && sessions.has(existing) ? existing : randomUUID();
+  sessions.set(sessionId, name);
+  res.cookie(COOKIE_NAME, sessionId, {
+    httpOnly: true,
     sameSite: 'lax',
     path: '/',
   });
+};
+
+// For tests: forget every session.
+export const clearSessions = (): void => {
+  sessions.clear();
 };
 
 // Only allow redirects to paths on this site.

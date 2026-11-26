@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { createApp } from './app.js';
 import { connectionCount } from './hub.js';
+import { clearSessions } from './identity.js';
 import { clearGames, getGame } from './store.js';
 
 let server: Server;
@@ -22,9 +23,43 @@ after(() => {
   server.close();
 });
 
+// name -> "session=<id>" cookie, filled in by signing in through POST /name.
+const sessionCookies = new Map<string, string>();
+
 beforeEach(() => {
   clearGames();
+  clearSessions();
+  sessionCookies.clear();
 });
+
+// The "name=value" part of a Set-Cookie header.
+const cookieFrom = (response: Response): string => {
+  const header = response.headers.get('set-cookie');
+  assert.ok(header !== null, 'expected a Set-Cookie header');
+  return header.split(';')[0];
+};
+
+// Signs in as `name` once per test, the way a browser does, and reuses the cookie.
+const sessionCookie = async (name: string): Promise<string> => {
+  const known = sessionCookies.get(name);
+  if (known !== undefined) {
+    return known;
+  }
+  const response = await fetch(`${base}/name`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      name,
+    }).toString(),
+    redirect: 'manual',
+  });
+  assert.equal(response.status, 303);
+  const cookie = cookieFrom(response);
+  sessionCookies.set(name, cookie);
+  return cookie;
+};
 
 interface Options {
   name?: string;
@@ -36,7 +71,7 @@ interface Options {
 const request = async (path: string, options: Options = {}): Promise<Response> => {
   const headers: Record<string, string> = {};
   if (options.name !== undefined) {
-    headers.Cookie = `player=${encodeURIComponent(options.name)}`;
+    headers.Cookie = await sessionCookie(options.name);
   }
   if (options.htmx) {
     headers['HX-Request'] = 'true';
@@ -88,7 +123,7 @@ const openStream = async (path: string, name: string) => {
   const controller = new AbortController();
   const response = await fetch(`${base}${path}`, {
     headers: {
-      Cookie: `player=${encodeURIComponent(name)}`,
+      Cookie: await sessionCookie(name),
     },
     signal: controller.signal,
   });
@@ -152,7 +187,10 @@ describe('identity and routing', () => {
     });
     assert.equal(response.status, 303);
     assert.equal(response.headers.get('location'), '/games/abc');
-    assert.match(response.headers.get('set-cookie') ?? '', /^player=Ana;/);
+    const setCookie = response.headers.get('set-cookie') ?? '';
+    assert.match(setCookie, /^session=[0-9a-f-]{36};/);
+    assert.match(setCookie, /HttpOnly/i);
+    assert.ok(!setCookie.includes('Ana'), 'the cookie must not carry the name');
   });
 
   it('ignores off-site redirect targets', async () => {
@@ -418,9 +456,14 @@ describe('name form', () => {
         name: '  Ana   Smith ',
       },
     });
-    assert.match(response.headers.get('set-cookie') ?? '', /^player=Ana%20Smith;/);
     assert.match(response.headers.get('set-cookie') ?? '', /SameSite=Lax/i);
     assert.match(response.headers.get('set-cookie') ?? '', /Path=\//);
+    const lobby = await fetch(`${base}/lobby`, {
+      headers: {
+        Cookie: cookieFrom(response),
+      },
+    });
+    assert.match(await lobby.text(), /Playing as <strong>Ana Smith<\/strong>/);
   });
 
   it('rejects a name that is too long and re-shows the form with an error', async () => {
@@ -449,11 +492,46 @@ describe('name form', () => {
   it('treats a cookie with a malformed encoding as no name', async () => {
     const response = await fetch(`${base}/lobby`, {
       headers: {
-        Cookie: 'player=%E0%A4%A',
+        Cookie: 'session=%E0%A4%A',
       },
       redirect: 'manual',
     });
     assert.equal(response.status, 302);
+  });
+
+  it('treats a forged name cookie and an unknown session id as no name', async () => {
+    await sessionCookie('Alice');
+    for (const cookie of ['player=Alice', `session=${crypto.randomUUID()}`]) {
+      const response = await fetch(`${base}/lobby`, {
+        headers: {
+          Cookie: cookie,
+        },
+        redirect: 'manual',
+      });
+      assert.equal(response.status, 302, cookie);
+    }
+  });
+
+  it('keeps the same session when a signed-in visitor changes their name', async () => {
+    const before = await sessionCookie('Alice');
+    const response = await fetch(`${base}/name`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Cookie: before,
+      },
+      body: new URLSearchParams({
+        name: 'Sarah',
+      }).toString(),
+      redirect: 'manual',
+    });
+    assert.equal(cookieFrom(response), before);
+    const lobby = await fetch(`${base}/lobby`, {
+      headers: {
+        Cookie: before,
+      },
+    });
+    assert.match(await lobby.text(), /Playing as <strong>Sarah<\/strong>/);
   });
 
   it('remembers the original destination through the name form', async () => {
@@ -919,6 +997,47 @@ describe('server-sent events, more', () => {
       assert.equal(connectionCount(`game:${id}`), 2);
     } finally {
       streams.forEach((stream) => stream.close());
+    }
+  });
+});
+
+describe('session ids stay secret', () => {
+  it('never puts a session id in rendered HTML or in SSE messages', async () => {
+    const id = await startGame();
+    const lobby = await openStream('/lobby/events', 'Ana');
+    const benStream = await openStream(`/games/${id}/events`, 'Ben');
+    const cyStream = await openStream(`/games/${id}/events`, 'Cy');
+    try {
+      await Promise.all([lobby, benStream, cyStream].map((stream) => stream.waitForEvents(1)));
+      const bodies: string[] = [];
+      for (const response of [
+        await fireCell(id, 'Ana', '0,0'),
+        await fireCell(id, 'Ana', '0,1'),
+        await fireCell(id, 'Ben', '0,0', false),
+        await get('/', 'Ana'),
+        await get('/lobby', 'Ana'),
+        await get(`/games/${id}`, 'Ana'),
+        await get(`/games/${id}`, 'Ben'),
+        await get(`/games/${id}`, 'Cy'),
+        await get('/nope', 'Ana'),
+      ]) {
+        bodies.push(await response.text());
+      }
+      await Promise.all([benStream, cyStream].map((stream) => stream.waitForEvents(3)));
+      const everything = [...bodies, ...lobby.events, ...benStream.events, ...cyStream.events];
+
+      const sessionIds = [...sessionCookies.values()].map((cookie) => cookie.split('=')[1]);
+      assert.equal(sessionIds.length, 3);
+      for (const sessionId of sessionIds) {
+        assert.match(sessionId, /^[0-9a-f-]{36}$/);
+        for (const text of everything) {
+          assert.ok(!text.includes(sessionId), 'a session id leaked into a response');
+        }
+      }
+    } finally {
+      lobby.close();
+      benStream.close();
+      cyStream.close();
     }
   });
 });
