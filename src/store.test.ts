@@ -3,11 +3,11 @@ import { beforeEach, describe, it } from 'node:test';
 import { createGame } from './game/rules.js';
 import type { Game } from './game/types.js';
 import { clearGames, getGame, listGames, newGameId, saveGame } from './store.js';
-import { seeded } from './testutil.js';
+import { seeded, viewer } from './testutil.js';
 
 const gameAt = (id: string, createdAt: number): Game => {
   return {
-    ...createGame(id, 'Ana', seeded(1)),
+    ...createGame(id, viewer('Ana'), seeded(1)),
     createdAt,
   };
 };

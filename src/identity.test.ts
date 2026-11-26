@@ -133,7 +133,7 @@ describe('cleanName', () => {
 describe('viewerOf', () => {
   it('finds the name for a session the server issued', () => {
     const { value } = signIn('Ana');
-    assert.equal(viewerOf(fakeRequest(`session=${value}`)), 'Ana');
+    assert.equal(viewerOf(fakeRequest(`session=${value}`))?.name, 'Ana');
   });
 
   it('is null without a cookie or for a session id the server never issued', () => {
@@ -150,7 +150,7 @@ describe('viewerOf', () => {
 
   it('ignores other cookies around it', () => {
     const { value } = signIn('Ben');
-    assert.equal(viewerOf(fakeRequest(`a=1; session=${value}; b=2`)), 'Ben');
+    assert.equal(viewerOf(fakeRequest(`a=1; session=${value}; b=2`))?.name, 'Ben');
   });
 });
 
@@ -196,11 +196,21 @@ describe('setViewer', () => {
     assert.notEqual(signIn('Ana').value, signIn('Ana').value);
   });
 
-  it('keeps the same session id when a visitor changes their name', () => {
+  it('keeps the same session id and player id when a visitor changes their name', () => {
     const first = signIn('Ana');
+    const before = viewerOf(fakeRequest(`session=${first.value}`));
     const renamed = signIn('Sarah', `session=${first.value}`);
     assert.equal(renamed.value, first.value);
-    assert.equal(viewerOf(fakeRequest(`session=${first.value}`)), 'Sarah');
+    const after = viewerOf(fakeRequest(`session=${first.value}`));
+    assert.equal(after?.name, 'Sarah');
+    assert.equal(after?.id, before?.id);
+  });
+
+  it('gives the player a random id that is not the session id', () => {
+    const { value } = signIn('Ana');
+    const found = viewerOf(fakeRequest(`session=${value}`));
+    assert.match(found?.id ?? '', /^[0-9a-f-]{36}$/);
+    assert.notEqual(found?.id, value);
   });
 
   it('issues a new id instead of adopting one the server never issued', () => {
@@ -224,7 +234,7 @@ describe('withViewer', () => {
       assert.fail('should not call next itself');
     };
     const guarded = withViewer((_req, _res, viewer, handlerNext) => {
-      seen.push(viewer);
+      seen.push(viewer.name);
       assert.equal(handlerNext, next);
     });
     guarded(fakeRequest(`session=${value}`), res, next);

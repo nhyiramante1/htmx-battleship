@@ -45,20 +45,30 @@ const sessionCookie = async (name: string): Promise<string> => {
   if (known !== undefined) {
     return known;
   }
+  const cookie = await newSession(name);
+  sessionCookies.set(name, cookie);
+  return cookie;
+};
+
+// A brand-new browser session that chooses `name` (or renames the session in
+// `cookie`, if given). Returns its "session=<id>" cookie.
+const newSession = async (name: string, cookie?: string): Promise<string> => {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+  };
+  if (cookie !== undefined) {
+    headers.Cookie = cookie;
+  }
   const response = await fetch(`${base}/name`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
+    headers,
     body: new URLSearchParams({
       name,
     }).toString(),
     redirect: 'manual',
   });
   assert.equal(response.status, 303);
-  const cookie = cookieFrom(response);
-  sessionCookies.set(name, cookie);
-  return cookie;
+  return cookieFrom(response);
 };
 
 interface Options {
@@ -1039,5 +1049,56 @@ describe('session ids stay secret', () => {
       benStream.close();
       cyStream.close();
     }
+  });
+});
+describe('identity is separate from the display name', () => {
+  const fetchAs = (cookie: string, path: string, init: RequestInit = {}): Promise<Response> => {
+    return fetch(`${base}${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        Cookie: cookie,
+      },
+      redirect: 'manual',
+    });
+  };
+  const fireAs = (cookie: string, id: string, cell: string): Promise<Response> => {
+    return fetchAs(cookie, `/games/${id}/fire`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'HX-Request': 'true',
+      },
+      body: new URLSearchParams({
+        cell,
+      }).toString(),
+    });
+  };
+
+  it('gives a second session with the same name no seat and no ships', async () => {
+    const id = await startGame();
+    const impostor = await newSession('Ana');
+    const page = await (await fetchAs(impostor, `/games/${id}`)).text();
+    assert.equal(countShipCells(page), 0);
+    assert.equal((await fireAs(impostor, id, '0,0')).status, 403);
+    // The real Ana still has her seat and her fleet.
+    assert.equal(countShipCells(await (await get(`/games/${id}`, 'Ana')).text()), 17);
+  });
+
+  it('keeps the seat after a rename, and a newcomer taking the old name gets nothing', async () => {
+    const id = await startGame();
+    const ana = await sessionCookie('Ana');
+    await newSession('Sarah', ana);
+
+    const renamed = await (await fetchAs(ana, `/games/${id}`)).text();
+    assert.equal(countShipCells(renamed), 17);
+    assert.match(renamed, /Playing as <strong>Sarah<\/strong>/);
+    // Snapshot: inside the game she keeps the name she joined with.
+    assert.match(renamed, /Ana vs Ben/);
+
+    const newcomer = await newSession('Ana');
+    assert.equal(countShipCells(await (await fetchAs(newcomer, `/games/${id}`)).text()), 0);
+    assert.equal((await fireAs(newcomer, id, '0,0')).status, 403);
+    assert.equal((await fireAs(ana, id, '0,0')).status, 200);
   });
 });

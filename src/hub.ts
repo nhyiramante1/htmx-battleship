@@ -6,6 +6,7 @@ import type { Response } from 'express';
 
 interface Client {
   res: Response;
+  // The viewer's player id (never the session id), passed back to `render`.
   viewer: string | null;
   event: string;
   render: (viewer: string | null) => string;

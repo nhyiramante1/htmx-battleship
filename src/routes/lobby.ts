@@ -22,7 +22,7 @@ lobbyRoutes.get('/lobby/events', (req, res) => {
     return;
   }
   subscribe('lobby', res, {
-    viewer,
+    viewer: viewer.id,
     event: 'games',
     render: (who) => {
       return lobbyList(listGames(), who).value;

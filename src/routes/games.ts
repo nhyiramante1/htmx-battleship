@@ -1,7 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express';
 import { Router } from 'express';
 import { joinGame, takeShot } from '../game/rules.js';
-import { GameError, type Coord, type Game } from '../game/types.js';
+import { GameError, type Coord, type Game, type Viewer } from '../game/types.js';
 import { publish, subscribe } from '../hub.js';
 import { viewerOf, withViewer } from '../identity.js';
 import { getGame, saveGame } from '../store.js';
@@ -18,7 +18,7 @@ const findGame = (req: Request): Game | undefined => {
 };
 
 // A page-route handler that only runs for a named viewer and an existing game.
-type GameHandler = (req: Request, res: Response, game: Game, viewer: string) => void;
+type GameHandler = (req: Request, res: Response, game: Game, viewer: Viewer) => void;
 
 // The name is checked first (no name: redirect to the name page, even for an
 // unknown game), then the game (unknown id: fall through to the 404 page). Both
@@ -60,13 +60,13 @@ const sendActionResult = (
   req: Request,
   res: Response,
   game: Game,
-  viewer: string,
+  viewer: Viewer,
   error: GameError | null,
 ): void => {
   const status = error?.status ?? 200;
   const notice = error?.message ?? null;
   if (isHtmx(req)) {
-    res.status(status).send(gamePanel(game, viewer, notice).value);
+    res.status(status).send(gamePanel(game, viewer.id, notice).value);
   } else if (error) {
     res.status(status).send(gamePage(game, viewer, notice).value);
   } else {
@@ -104,7 +104,7 @@ gameRoutes.post(
   '/games/:id/fire',
   withViewerAndGame((req, res, game, viewer) => {
     try {
-      const updated = takeShot(game, viewer, parseCell(req.body?.cell));
+      const updated = takeShot(game, viewer.id, parseCell(req.body?.cell));
       saveGame(updated);
       broadcastGameUpdate(updated, updated.status === 'over');
       sendActionResult(req, res, updated, viewer, null);
@@ -134,7 +134,7 @@ gameRoutes.get('/games/:id/events', (req, res, next) => {
     `game:${game.id}`,
     res,
     {
-      viewer,
+      viewer: viewer.id,
       event: 'panel',
       // Look the game up again at send time so every event is current.
       render: (who) => {

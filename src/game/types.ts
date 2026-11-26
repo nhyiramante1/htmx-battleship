@@ -16,8 +16,16 @@ export interface Board {
   shots: Coord[];
 }
 
-export interface Player {
+// Who someone is: a random id that decides their seat (it is never shown and is
+// not the session id), and the display name they chose.
+export interface Viewer {
+  id: string;
   name: string;
+}
+
+// A seated player. `name` is a snapshot of the display name at the time they
+// created or joined the game; renaming later does not change it.
+export interface Player extends Viewer {
   board: Board;
 }
 

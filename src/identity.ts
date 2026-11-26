@@ -1,14 +1,17 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import type { Viewer } from './game/types.js';
 
-// The browser holds only an opaque, random session id. The display name lives
+// The browser holds only an opaque, random session id. Who the visitor is lives
 // here on the server, so editing the cookie cannot make you someone else: an id
 // the server never issued simply finds no session.
 const COOKIE_NAME = 'session';
 const MAX_NAME_LENGTH = 24;
 
-// Session id -> display name. In memory, like the games: a restart clears both.
-const sessions = new Map<string, string>();
+// Session id -> viewer (a separate random player id, plus the display name).
+// The session id is a credential and stays in the cookie; only the player id
+// goes into game state. In memory, like the games: a restart clears both.
+const sessions = new Map<string, Viewer>();
 
 const sessionIdOf = (req: Request): string | undefined => {
   return parseCookies(req.headers.cookie)[COOKIE_NAME];
@@ -44,8 +47,8 @@ export const cleanName = (raw: unknown): string | null => {
   return name;
 };
 
-// The display name for this request's session, or null if it has none.
-export const viewerOf = (req: Request): string | null => {
+// The viewer for this request's session, or null if it has none.
+export const viewerOf = (req: Request): Viewer | null => {
   const sessionId = sessionIdOf(req);
   if (sessionId === undefined) {
     return null;
@@ -54,12 +57,17 @@ export const viewerOf = (req: Request): string | null => {
 };
 
 // Gives this browser the (already cleaned) name. An existing session keeps its
-// id and only changes its name; otherwise a new random session id is issued.
-// httpOnly: page scripts cannot read the id, since it works like a password.
+// session id and player id and only changes its name, so the player keeps their
+// seats; otherwise a new session with a new player id is created.
+// httpOnly: page scripts cannot read the session id, since it works like a password.
 export const setViewer = (req: Request, res: Response, name: string): void => {
-  const existing = sessionIdOf(req);
-  const sessionId = existing !== undefined && sessions.has(existing) ? existing : randomUUID();
-  sessions.set(sessionId, name);
+  const cookieId = sessionIdOf(req);
+  const current = cookieId === undefined ? undefined : sessions.get(cookieId);
+  const sessionId = cookieId !== undefined && current !== undefined ? cookieId : randomUUID();
+  sessions.set(sessionId, {
+    id: current?.id ?? randomUUID(),
+    name,
+  });
   res.cookie(COOKIE_NAME, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
@@ -85,17 +93,17 @@ export const safeRedirectPath = (next: unknown): string => {
   return '/lobby';
 };
 
-// A page-route handler that only runs for a visitor with a valid name.
+// A page-route handler that only runs for a visitor with a session.
 export type ViewerHandler = (
   req: Request,
   res: Response,
-  viewer: string,
+  viewer: Viewer,
   next: NextFunction,
 ) => void;
 
-// Page-route guard: anyone without a name is sent to pick one first. The name
+// Page-route guard: anyone without a name is sent to pick one first. The viewer
 // is checked here and passed to `handler` as an argument, so TypeScript narrows
-// it to `string` and route handlers need no `as string` cast.
+// it to `Viewer` and route handlers need no cast.
 export const withViewer = (handler: ViewerHandler): RequestHandler => {
   return (req, res, next) => {
     const viewer = viewerOf(req);

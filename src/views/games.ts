@@ -1,6 +1,6 @@
 import { BOARD_SIZE, coordLabel, viewBoard } from '../game/board.js';
 import { seatOf } from '../game/rules.js';
-import type { CellView, Game } from '../game/types.js';
+import type { CellView, Game, Viewer } from '../game/types.js';
 import { html, SafeHtml } from './html.js';
 import { layoutPage } from './layout.js';
 
@@ -91,14 +91,14 @@ const gameStatusText = (game: Game, seat: number): string => {
 };
 
 // The contents of #game-panel. This is the fragment that both the initial page
-// render and every SSE event / POST response swap in. The `viewer` decides what
-// is revealed: ship positions are only ever passed to a board's owner.
+// render and every SSE event / POST response swap in. The viewer's player id
+// decides what is revealed: ship positions are only ever passed to a board's owner.
 export const gamePanel = (
   game: Game,
-  viewer: string | null,
+  viewerId: string | null,
   notice: string | null = null,
 ): SafeHtml => {
-  const seat = seatOf(game, viewer);
+  const seat = seatOf(game, viewerId);
   const myTurn = game.status === 'playing' && seat === game.turn;
 
   let boards: SafeHtml;
@@ -126,7 +126,7 @@ export const gamePanel = (
   return html`<p class="status" aria-live="polite">${gameStatusText(game, seat)}</p>
     <p class="muted">${game.message}</p>
     ${notice === null ? '' : html`<p class="notice notice--error" role="alert">${notice}</p>`}
-    ${seat === -1 && game.status === 'waiting' && viewer !== null
+    ${seat === -1 && game.status === 'waiting' && viewerId !== null
       ? html`<form method="post" action="/games/${game.id}/join">
           <button type="submit">Join this game</button>
         </form>`
@@ -137,12 +137,12 @@ export const gamePanel = (
 
 export const gamePage = (
   game: Game,
-  viewer: string,
+  viewer: Viewer,
   notice: string | null = null,
 ): SafeHtml => {
   return layoutPage(
     `Game ${game.id}`,
-    viewer,
+    viewer.name,
     html`<section class="card">
       <h1>Game <code>${game.id}</code></h1>
       <p class="muted">
@@ -150,7 +150,7 @@ export const gamePage = (
         · <a href="/lobby">Lobby</a>
       </p>
       <div id="game-panel" sse-connect="/games/${game.id}/events" sse-swap="panel">
-        ${gamePanel(game, viewer, notice)}
+        ${gamePanel(game, viewer.id, notice)}
       </div>
     </section>`,
   );

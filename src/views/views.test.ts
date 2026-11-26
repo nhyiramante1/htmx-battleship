@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createGame, joinGame, takeShot } from '../game/rules.js';
 import type { Game } from '../game/types.js';
-import { at, duel, seeded } from '../testutil.js';
+import { at, duel, seeded, viewer } from '../testutil.js';
 import { gamePage, gamePanel } from './games.js';
 import { html } from './html.js';
 import { namePage } from './identity.js';
@@ -14,11 +14,11 @@ const count = (markup: string, pattern: RegExp): number => {
 };
 
 const waiting = (): Game => {
-  return createGame('w1', 'Ana', seeded(1));
+  return createGame('w1', viewer('Ana'), seeded(1));
 };
 
 const playing = (): Game => {
-  return joinGame(waiting(), 'Ben', seeded(2));
+  return joinGame(waiting(), viewer('Ben'), seeded(2));
 };
 
 const finished = (): Game => {
@@ -116,7 +116,7 @@ describe('lobbyList', () => {
   });
 
   it('lists every game and escapes player names', () => {
-    const evil = createGame('e1', '<b>x</b>', seeded(1));
+    const evil = createGame('e1', viewer('<b>x</b>'), seeded(1));
     const list = lobbyList([evil, playing()], 'Cy').value;
     assert.equal(count(list, /class="game-row"/g), 2);
     assert.ok(!list.includes('<b>x</b>'));
@@ -130,7 +130,7 @@ describe('lobbyList', () => {
 
 describe('lobbyPage', () => {
   it('has a create-game form and wires up the live list', () => {
-    const page = lobbyPage([waiting()], 'Ben').value;
+    const page = lobbyPage([waiting()], viewer('Ben')).value;
     assert.match(page, /<form method="post" action="\/games">/);
     assert.match(page, /sse-connect="\/lobby\/events"/);
     assert.match(page, /sse-swap="games"/);
@@ -242,7 +242,7 @@ describe('gamePanel', () => {
 
 describe('gamePage', () => {
   it('embeds the panel and subscribes to the game events', () => {
-    const page = gamePage(playing(), 'Ana').value;
+    const page = gamePage(playing(), viewer('Ana')).value;
     assert.match(page, /id="game-panel"/);
     assert.match(page, /sse-connect="\/games\/w1\/events"/);
     assert.match(page, /sse-swap="panel"/);
@@ -250,7 +250,7 @@ describe('gamePage', () => {
   });
 
   it('passes a notice through to the panel', () => {
-    assert.match(gamePage(playing(), 'Ana', 'Nope.').value, /role="alert">Nope\./);
+    assert.match(gamePage(playing(), viewer('Ana'), 'Nope.').value, /role="alert">Nope\./);
   });
 });
 
@@ -272,9 +272,9 @@ describe('no inline styles anywhere', () => {
   it('uses classes, never style tags or attributes', () => {
     const pages = [
       namePage('Ana', '/lobby', 'err').value,
-      lobbyPage([waiting(), playing(), finished()], 'Ana').value,
-      gamePage(playing(), 'Ana', 'note').value,
-      gamePage(finished(), 'Cy').value,
+      lobbyPage([waiting(), playing(), finished()], viewer('Ana')).value,
+      gamePage(playing(), viewer('Ana'), 'note').value,
+      gamePage(finished(), viewer('Cy')).value,
       notFoundPage(null, '/x').value,
       errorPage(null, 'm').value,
     ];

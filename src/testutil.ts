@@ -1,5 +1,14 @@
 import { createGame } from './game/rules.js';
-import { GameError, type Board, type Coord, type Game, type Rng } from './game/types.js';
+import { GameError, type Board, type Coord, type Game, type Rng, type Viewer } from './game/types.js';
+
+// A viewer for tests. The id defaults to the name so short fixtures stay
+// readable; tests about identity pass a different id on purpose.
+export const viewer = (name: string, id: string = name): Viewer => {
+  return {
+    id,
+    name,
+  };
+};
 
 // Small deterministic RNG (mulberry32) so placement tests are repeatable.
 export const seeded = (seed: number): Rng => {
@@ -50,14 +59,14 @@ export const errorWithStatus = (
 // game can be played in a handful of shots.
 export const duel = (): Game => {
   return {
-    ...createGame('duel', 'Ana', seeded(1)),
+    ...createGame('duel', viewer('Ana'), seeded(1)),
     players: [
       {
-        name: 'Ana',
+        ...viewer('Ana'),
         board: destroyerBoard(),
       },
       {
-        name: 'Ben',
+        ...viewer('Ben'),
         board: destroyerBoard(),
       },
     ],

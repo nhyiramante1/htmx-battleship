@@ -10,12 +10,12 @@ import { errorPage, notFoundPage } from './views/layout.js';
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 const notFound: RequestHandler = (req, res) => {
-  res.status(404).send(notFoundPage(viewerOf(req), req.path).value);
+  res.status(404).send(notFoundPage(viewerOf(req)?.name ?? null, req.path).value);
 };
 
 const onError: ErrorRequestHandler = (error, req, res, _next) => {
   console.error(error);
-  res.status(500).send(errorPage(viewerOf(req), 'Unexpected server error.').value);
+  res.status(500).send(errorPage(viewerOf(req)?.name ?? null, 'Unexpected server error.').value);
 };
 
 export const createApp = (): express.Express => {
