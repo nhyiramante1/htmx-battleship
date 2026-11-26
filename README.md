@@ -8,47 +8,124 @@ Run the app with two players and a spectator, then explain how it works in your 
 
 Trace one click from the cell button, to the server's response, to the other players' browsers over SSE. Label each step as running on the **server** or in the **browser**.
 
-<!-- Your answer here. -->
+1. Browser: Alice clicks a cell on her opponent's board. The cell is a button inside a form. HTMX intercepts the form submission and sends a POST request to `/games/:id/fire` containing the coordinates of the selected cell.
+2. Server: Express receives the request through the application configured in `app.ts`. The body-parsing middleware processes the submitted form data, and Express passes the request to the matching handler in `routes/games.ts`.
+3. Server: The handler wrapper retrieves and checks the viewer first, then retrieves the game. The handler uses `parseCell()` to convert the submitted cell value into row and column coordinates.
+4. Server: The handler calls `takeShot()` in `game/rules.ts`. This function uses `requireShooterSeat()` to check whether the player is allowed to fire, including whether the game is active and whether it is the player's turn.
+5. Server: `takeShot()` calls `recordShot()` in `game/board.ts`. This function processes the shot and returns an updated board and a result indicating whether the shot was a miss, hit or sunk ship.
+6. Server: `takeShot()` uses this result to construct an updated game object, including the updated players, game message, version, and either the next turn or the winner.
+7. Server: Back in the route handler, `saveGame()` saves the updated game in the shared store. The handler then calls `broadcastGameUpdate()` to notify connected browsers through SSE.
+8. Server: The SSE hub in `hub.ts` generates HTML separately for each connected viewer using the updated game state. This is important because different players should see different ship positions.
+9. Server: The route handler also calls `sendActionResult()`, which returns the updated game panel as HTML to Alice's HTMX request. Without JavaScript, a normal successful form submission instead receives a 303 redirect.
+10. Browser: HTMX inserts the returned HTML into Alice's game panel. The other connected browsers receive their own updated HTML through their existing SSE connections, and the HTMX SSE extension updates their panels without requiring a page reload.
+
+Alice also receives an SSE update because she is subscribed to the game. All communication happens through the server rather than directly between browsers.
 
 ### 2. Where the hidden ship positions stay private
 
 Explain where the hidden ship positions are kept private, and why the browser for one player can never receive another player's ship locations.
 
-<!-- Your answer here. -->
+The complete game state is stored on the server in a Map in `store.ts`. Each player has a board containing their ship positions and the shots that have been fired at their board.
+
+The `viewBoard()` function in `game/board.ts` takes a board and a Boolean called `revealShips`. It creates a grid initially filled with water and then determines which cells should appear as ships, hits, misses or sunk ships.
+
+When `revealShips` is false, unhit ship cells remain water. This means the opponent's hidden ship positions are filtered out on the server before the HTML is generated. They are not simply hidden using CSS or JavaScript in the browser.
+
+The rendering functions determine which board belongs to the current viewer using `seatOf()`. The SSE hub also renders updates separately for each connected viewer rather than sending the same HTML to everybody.
+
+However, I discovered a weakness in the original implementation. The application identified players by their display names, which were stored in an unsigned cookie. Someone could change their cookie or choose another player's name and gain access to that player's ships.
+
+I addressed this by separating player identity from display names. The browser now stores a randomly generated session ID in an HttpOnly cookie, and the server maps that session to a viewer with a separate player ID. The `seatOf()` function now compares player IDs rather than names.
+
+This means two players can have the same display name without sharing a seat. Renaming also does not transfer ownership of an existing seat.
+
+My coding agent verified this by writing regression tests that failed before the identity fix and passed afterward. It also added a test checking that session credentials do not appear in rendered pages or SSE events.
+
+The combination of server-side identity verification and per-viewer board rendering prevents another player from obtaining hidden ship positions through the normal application interfaces.
 
 ### 3. Five places that were hard to understand
 
 For each of the 5 places, write your plain-English explanation, how you confirmed that your explanation is correct (you ran the code, you changed the code and watched what broke, or you read the documentation), and anything the AI got wrong, oversimplified, or over-complicated.
 
-#### Place 1: <name>
+#### Place 1: The `html` tagged template (`src/views/html.ts`)
 
-- **Explanation:**
-- **How I confirmed it:**
-- **What the AI got wrong, oversimplified, or over-complicated:**
+**Explanation:** I initially did not understand the difference between a regular template literal and a tagged template literal. I learned that `html` is a function, not a special JavaScript keyword. JavaScript passes the fixed strings and interpolated values separately to this function. This allows the function to escape potentially unsafe values while preserving the intended HTML markup.
 
-#### Place 2: <name>
+I was also initially confused about when this function runs. Since the application uses server-side rendering, it runs both when generating a complete page and when generating HTML fragments for HTMX and SSE updates.
 
-- **Explanation:**
-- **How I confirmed it:**
-- **What the AI got wrong, oversimplified, or over-complicated:**
+**How I confirmed it:** My coding agent ran a temporary script that imported `html` from `src/views/html.ts` and printed the results. A small test tag showed what JavaScript passes to a tag: for `<p>Hello ${name}!</p>` it received the strings `["<p>Hello ", "!</p>"]` and, separately, the values `["<img src=x onerror=alert(1)>"]`. With a plain template literal, that value came out as working markup: `<p><img src=x onerror=alert(1)></p>`. With the `html` tag it was escaped: `<p>&lt;img src=x onerror=alert(1)&gt;</p>`. A nested value built with `html` (a `SafeHtml`) was kept as markup, while a plain string next to it was escaped: interpolating `` html`<b>${'Ana & Ben'}</b>` `` and the string `'<b>Cy</b>'` gave `<p><b>Ana &amp; Ben</b> vs &lt;b&gt;Cy&lt;/b&gt;</p>`. The `&` inside the nested template was escaped when that inner template was built. In an array, a raw string item was escaped and a `SafeHtml` item was kept, and `null` and `false` rendered as nothing. The script was temporary and changed no application code.
 
-#### Place 3: <name>
+**What the AI got wrong, oversimplified, or over-complicated:** The AI initially explained escaping without sufficiently explaining why the application needed to generate HTML dynamically. Understanding that the application constructs pages from TypeScript functions rather than serving a prewritten HTML page helped me understand why the tagged template was necessary.
 
-- **Explanation:**
-- **How I confirmed it:**
-- **What the AI got wrong, oversimplified, or over-complicated:**
+#### Place 2: The error-handling middleware `onError` (`src/app.ts`)
 
-#### Place 4: <name>
+**Explanation:** I was initially confused by the syntax of the `onError` function in `app.ts`. I thought `ErrorRequestHandler` described the return type, but it actually describes the entire function's type. TypeScript uses contextual typing to infer the types of its parameters.
 
-- **Explanation:**
-- **How I confirmed it:**
-- **What the AI got wrong, oversimplified, or over-complicated:**
+I also learned that Express identifies error-handling middleware by its four parameters. This explains why `_next` is included even though the function does not use it.
 
-#### Place 5: <name>
+**How I confirmed it:** My coding agent triggered an error by posting a form body larger than the default 100 kB limit of `express.urlencoded`, so the body parser passes an error down the middleware chain. With the original four parameters, the response was a 500 with the app's own "Something went wrong" page from `errorPage()`. It then temporarily removed `_next`. The same request returned a 413 with Express's built-in error page instead, showing `PayloadTooLargeError: request entity too large` and a stack trace. Express no longer treated `onError` as an error handler and skipped it. `npx tsc --noEmit` still passed with three parameters, so TypeScript does not catch this mistake: the `ErrorRequestHandler` type accepts a function with fewer parameters. After `_next` was restored, the same request returned a 500 with the app's error page again.
 
-- **Explanation:**
-- **How I confirmed it:**
-- **What the AI got wrong, oversimplified, or over-complicated:**
+**What the AI got wrong, oversimplified, or over-complicated:** No factual mistake was identified in the AI's explanation of this particular function.
+
+#### Place 3: `as string` casts and `withViewer` (`src/identity.ts`, `src/routes/games.ts`)
+
+**Explanation:** The original route handlers used `viewerOf(req) as string` because TypeScript could not determine whether separate middleware had already checked that the viewer existed.
+
+We replaced this pattern with higher-order functions that check the viewer and pass the validated value directly to the route handler. TypeScript can now narrow the type naturally instead of relying on an assertion.
+
+**How I confirmed it:** My coding agent temporarily removed the null check inside `withViewer`. TypeScript rejected the code because the value could be either a string or null. Restoring the check allowed typechecking to pass. This demonstrated that the compiler was enforcing the check.
+
+**What the AI got wrong, oversimplified, or over-complicated:** The AI initially recommended using `router.param` and `res.locals`. Further investigation showed that the proposed global declaration of locals would make assumptions about properties that were not available in every handler. An experiment also demonstrated that `router.param` would run before the route's identity middleware, changing the existing redirect behavior. We chose typed function wrappers instead.
+
+#### Place 4: `fire` and `fireAt`, now `recordShot`, `takeShot` and `requireShooterSeat` (`src/game/`)
+
+**Explanation:** I initially found the distinction between `fire` and `fireAt` confusing. I learned that one processes a shot against an individual board, while the other handles the rules of the entire match.
+
+We renamed these functions to `recordShot` and `takeShot`. We also extracted the validation checks into a private helper called `requireShooterSeat`, making the responsibilities of `takeShot` clearer.
+
+**How I confirmed it:** My coding agent temporarily removed the turn validation check, causing two tests to fail. It also changed the order of the game-over and spectator checks, which caused another test to fail. Both experiments were reverted, and the tests passed again.
+
+This confirmed that the validation checks are necessary and that their order can affect observable behavior.
+
+**What the AI got wrong, oversimplified, or over-complicated:** The original AI-generated code described the game rules as pure. However, game creation uses `Date.now()`, and ship placement uses `Math.random()` by default. Although the functions avoid mutating their inputs, they are not all deterministic. We corrected the description during modularization.
+
+#### Place 5: Cookies and player identity (`src/identity.ts`)
+
+**Explanation:** I initially needed to understand how the server remembered a player between HTTP requests. I learned that the browser stores a cookie and automatically sends it with subsequent requests.
+
+The original implementation used the player's display name as their identity. This meant that another person could change their cookie or simply choose the same name and gain access to that player's seat.
+
+We separated display names, player IDs and session credentials. The server now uses a session lookup to identify the viewer, and game seats are matched using player IDs.
+
+**How I confirmed it:** My coding agent wrote regression tests before implementing the player ID changes. These demonstrated that a second session with the same name could see another player's ships and that renaming caused a player to lose their seat. Both tests passed after the fix.
+
+The agent also tested whether session credentials appeared in HTML or SSE updates. Deliberately including the session ID in a displayed name caused the credential-leak test to fail, confirming that the test could detect the problem.
+
+**What the AI got wrong, oversimplified, or over-complicated:** The AI initially proposed signed name cookies as a possible solution. This would prevent cookie modification but would not stop someone from choosing another player's name. My coding agent subsequently proposed unique names backed by sessions, but that also had a weakness: releasing a name after renaming could allow another person to inherit the original seat. Separating player IDs from display names solved the underlying problem.
+
+## State management
+
+| State | Where it lives | Classification |
+|---|---|---|
+| Games, ships, shots, turns and winners | Map in `store.ts` | Shared server state |
+| Active SSE connections | Connection collections in `hub.ts` | Shared server state |
+| Player identities and display names | Session map in `identity.ts` | Server state |
+| Session credential | HttpOnly browser cookie | Client-held session state |
+| Game ID and redirect destination | URL path and query parameters | URL state |
+| Viewer-specific board representation | Calculated by `viewBoard()` and the rendering functions | Derived state |
+| Current rendered HTML and SSE connection | Browser DOM and HTMX | Local browser state |
+
+**Game state:** I decided to retain the existing Map because it provides a simple way to retrieve and update games. A database would introduce additional complexity that is unnecessary for the current application. Games are lost when the server restarts, which is an accepted limitation.
+
+**Connection state:** SSE connections are managed on the server. This allows the server to notify connected players when shared game state changes.
+
+**Derived state:** Instead of maintaining separate stored boards for different viewers, the application calculates what each viewer should see from the authoritative game state. This avoids duplicating information and having to keep multiple representations synchronized.
+
+**Identity state:** This was the area that needed the most improvement. Originally, identity was represented by a display name stored in an unsigned browser cookie. I replaced this approach with server-side sessions and separate player IDs. Display names are no longer used to determine seat ownership.
+
+I chose to preserve names as snapshots within existing games rather than synchronize name changes across every game. This keeps identity independent of display names without adding unnecessary synchronization logic.
+
+Overall, I retained the existing state structures where they were sufficient and changed identity management where the original structure caused actual correctness and privacy problems.
 
 ## Refactoring
 
