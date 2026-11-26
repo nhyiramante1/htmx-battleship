@@ -5,7 +5,7 @@ import { GameError, type Coord, type Game } from '../game/types.js';
 import { publish, subscribe } from '../hub.js';
 import { requireName, viewerOf } from '../identity.js';
 import { getGame, saveGame } from '../store.js';
-import { gamePage, gamePanel } from '../views.js';
+import { gamePage, gamePanel } from '../views/games.js';
 
 export const gameRoutes = Router();
 

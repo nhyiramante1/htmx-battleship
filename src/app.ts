@@ -5,7 +5,7 @@ import { viewerOf } from './identity.js';
 import { gameRoutes } from './routes/games.js';
 import { identityRoutes } from './routes/identity.js';
 import { lobbyRoutes } from './routes/lobby.js';
-import { errorPage, notFoundPage } from './views.js';
+import { errorPage, notFoundPage } from './views/layout.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 

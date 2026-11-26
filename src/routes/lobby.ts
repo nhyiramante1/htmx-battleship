@@ -3,7 +3,7 @@ import { createGame } from '../game/rules.js';
 import { subscribe, publish } from '../hub.js';
 import { requireName, viewerOf } from '../identity.js';
 import { listGames, newGameId, saveGame } from '../store.js';
-import { lobbyList, lobbyPage } from '../views.js';
+import { lobbyList, lobbyPage } from '../views/lobby.js';
 
 export const lobbyRoutes = Router();
 

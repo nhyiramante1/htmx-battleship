@@ -1,19 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createGame, joinGame, takeShot } from './game/rules.js';
-import type { Game } from './game/types.js';
-import {
-  errorPage,
-  gamePage,
-  gamePanel,
-  layoutPage,
-  lobbyList,
-  lobbyPage,
-  namePage,
-  notFoundPage,
-} from './views.js';
+import { createGame, joinGame, takeShot } from '../game/rules.js';
+import type { Game } from '../game/types.js';
+import { at, duel, seeded } from '../testutil.js';
+import { gamePage, gamePanel } from './games.js';
 import { html } from './html.js';
-import { at, duel, seeded } from './testutil.js';
+import { namePage } from './identity.js';
+import { errorPage, layoutPage, notFoundPage } from './layout.js';
+import { lobbyList, lobbyPage } from './lobby.js';
 
 const count = (markup: string, pattern: RegExp): number => {
   return (markup.match(pattern) ?? []).length;

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { cleanName, safeRedirectPath, setViewer, viewerOf } from '../identity.js';
-import { namePage } from '../views.js';
+import { namePage } from '../views/identity.js';
 
 export const identityRoutes = Router();
 
