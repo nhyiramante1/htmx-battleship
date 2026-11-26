@@ -1,0 +1,74 @@
+# HTMX Battleship
+
+## Code tour
+
+Run the app with two players and a spectator, then explain how it works in your own words, with AI help.
+
+### 1. One click, from start to finish
+
+Trace one click from the cell button, to the server's response, to the other players' browsers over SSE. Label each step as running on the **server** or in the **browser**.
+
+<!-- Your answer here. -->
+
+### 2. Where the hidden ship positions stay private
+
+Explain where the hidden ship positions are kept private, and why the browser for one player can never receive another player's ship locations.
+
+<!-- Your answer here. -->
+
+### 3. Five places that were hard to understand
+
+For each of the 5 places, write your plain-English explanation, how you confirmed that your explanation is correct (you ran the code, you changed the code and watched what broke, or you read the documentation), and anything the AI got wrong, oversimplified, or over-complicated.
+
+#### Place 1: <name>
+
+- **Explanation:**
+- **How I confirmed it:**
+- **What the AI got wrong, oversimplified, or over-complicated:**
+
+#### Place 2: <name>
+
+- **Explanation:**
+- **How I confirmed it:**
+- **What the AI got wrong, oversimplified, or over-complicated:**
+
+#### Place 3: <name>
+
+- **Explanation:**
+- **How I confirmed it:**
+- **What the AI got wrong, oversimplified, or over-complicated:**
+
+#### Place 4: <name>
+
+- **Explanation:**
+- **How I confirmed it:**
+- **What the AI got wrong, oversimplified, or over-complicated:**
+
+#### Place 5: <name>
+
+- **Explanation:**
+- **How I confirmed it:**
+- **What the AI got wrong, oversimplified, or over-complicated:**
+
+## Refactoring
+
+Add one entry per change. Each change also gets its own commit, so that your commit history describes each improvement.
+
+### Change 1: Names that say what each function does
+
+- **What I didn't like:** `fire` and `fireAt` differ by two letters but work at different levels: one records a shot on a board, the other runs a whole turn of the game. `isOver` takes a board even though "over" is a game status. `respond` and `announce` in the game routes could describe almost any handler. `safeNext` only makes sense if you already know about the `?next=` query parameter. In `views.ts`, `statusLabel` and `statusText` have nearly the same name but one is for a lobby row and the other is for the game panel.
+- **What I asked the AI to do:** Review the naming across the whole repository and propose one consolidated set of renames, each with a reason, for my approval before editing anything. I asked it to avoid renaming things that were already clear.
+- **How the AI responded (what it changed, fixed, etc.):** It proposed eight renames, held some back, and argued for leaving others alone. I approved the list with two changes: `takeShot` instead of its suggested `playTurn`, because it describes the action more specifically, and `gameStatusText` instead of `turnStatusText`. For the second one I asked it to check the implementation first. It confirmed the function also writes the text for waiting and finished games, so a turn-only name would have been misleading. The final renames:
+
+  | Before | After | Where |
+  | --- | --- | --- |
+  | `fire` | `recordShot` | `game.ts` |
+  | `fireAt` (parameter `name`) | `takeShot` (parameter `shooter`) | `game.ts` |
+  | `isOver` | `allShipsSunk` | `game.ts` |
+  | `respond` | `sendActionResult` | `routes/games.ts` |
+  | `announce` | `broadcastGameUpdate` | `routes/games.ts` |
+  | `safeNext` | `safeRedirectPath` | `identity.ts` |
+  | `statusLabel` | `lobbyStatusLabel` | `views.ts` |
+  | `statusText` | `gameStatusText` | `views.ts` |
+
+  It held back `viewerOf`, `setViewer` and `gameIdOf`, because the planned identity and typed-middleware changes will rewrite or remove them, and renaming them now would mean changing them twice. It recommended keeping `seatOf`, because "seat" is used consistently through the code (`seat`, `defenderSeat`, `game.turn`). It pointed out that the real problem there is the magic `-1` for a spectator, which I chose to leave for now. It also kept the `cell--fireable` CSS class, because the stylesheet and the e2e tests depend on it. It added a short comment on `recordShot` and `takeShot` saying which level each one works at. It left the local `fire` helper in `app.test.ts` alone, since that helper sends HTTP requests and is not the renamed function. It made three commits (game rules, route helpers, views), and before each one it ran `npm run typecheck`, `npm test` (209 of 209 passed) and `npm run test:e2e` (8 of 8 passed). No behavior changed.
