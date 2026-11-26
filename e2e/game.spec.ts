@@ -27,6 +27,28 @@ test.describe('live play in a real browser', () => {
     }
   });
 
+  test('the player names in the game header update when an opponent joins', async ({ browser }) => {
+    const ana = await newPlayer(browser, 'Ana');
+    const ben = await newPlayer(browser, 'Ben');
+    try {
+      const path = await createGame(ana.page);
+      await expect(ana.page.getByText(`${ana.name} · Lobby`)).toBeVisible();
+      let navigations = 0;
+      ana.page.on('framenavigated', () => {
+        navigations += 1;
+      });
+
+      await joinGame(ben.page, path);
+
+      // Ana's header now names both players, swapped in over SSE without a reload.
+      await expect(ana.page.getByText(`${ana.name} vs ${ben.name}`)).toBeVisible();
+      expect(navigations).toBe(0);
+    } finally {
+      await ana.context.close();
+      await ben.context.close();
+    }
+  });
+
   test('a shot updates both players over HTMX and SSE', async ({ browser }) => {
     const { ana, ben } = await startGame(browser);
     try {

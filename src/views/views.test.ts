@@ -240,6 +240,19 @@ describe('gamePanel', () => {
   });
 });
 
+describe('gamePanel player names', () => {
+  it('names the players inside the panel, so panel swaps keep them current', () => {
+    assert.match(gamePanel(waiting(), 'Ana').value, /class="game-players">\s*Ana · /);
+    assert.match(gamePanel(playing(), 'Cy').value, /class="game-players">\s*Ana vs Ben · /);
+  });
+
+  it('renders the names once on the full page, inside #game-panel', () => {
+    const page = gamePage(playing(), viewer('Ana')).value;
+    assert.equal(count(page, /Ana vs Ben/g), 1);
+    assert.ok(page.indexOf('Ana vs Ben') > page.indexOf('id="game-panel"'));
+  });
+});
+
 describe('gamePage', () => {
   it('embeds the panel and subscribes to the game events', () => {
     const page = gamePage(playing(), viewer('Ana')).value;

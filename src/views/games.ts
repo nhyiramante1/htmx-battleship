@@ -123,7 +123,12 @@ export const gamePanel = (
           </form>`}`;
   }
 
-  return html`<p class="status" aria-live="polite">${gameStatusText(game, seat)}</p>
+  // The player names live inside the panel, so the same SSE and HTMX swaps that
+  // update the boards also update them (for example when an opponent joins).
+  return html`<p class="game-players">
+      ${game.players.map((player) => player.name).join(' vs ')} · <a href="/lobby">Lobby</a>
+    </p>
+    <p class="status" aria-live="polite">${gameStatusText(game, seat)}</p>
     <p class="muted">${game.message}</p>
     ${notice === null ? '' : html`<p class="notice notice--error" role="alert">${notice}</p>`}
     ${seat === -1 && game.status === 'waiting' && viewerId !== null
@@ -145,10 +150,6 @@ export const gamePage = (
     viewer.name,
     html`<section class="card">
       <h1>Game <code>${game.id}</code></h1>
-      <p class="muted">
-        ${game.players.map((player) => player.name).join(' vs ')}
-        · <a href="/lobby">Lobby</a>
-      </p>
       <div id="game-panel" sse-connect="/games/${game.id}/events" sse-swap="panel">
         ${gamePanel(game, viewer.id, notice)}
       </div>
