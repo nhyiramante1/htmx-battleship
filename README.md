@@ -10,6 +10,10 @@ reviewing and refactoring it: the code tour below, eight refactoring changes (cl
 checked handler types instead of casts, an opaque session cookie, seats matched by player id, live player names),
 and keeping the unit, integration and browser tests passing through each change.
 
+| Player 1 | Player 2 |
+|---|---|
+| ![Ana's view mid-game](docs/screenshot-player-1.png) | ![Ben's view mid-game](docs/screenshot-player-2.png) |
+
 **Stack:** Node.js, Express, TypeScript, HTMX, server-sent events, Vitest, Playwright.
 
 ## Run it
