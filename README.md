@@ -1,5 +1,31 @@
 # HTMX Battleship
 
+Multiplayer Battleship, server-rendered with Express and TypeScript, using HTMX for partial updates and
+server-sent events (SSE) for live play.
+
+Built for a Web Development course taught by Prof. Victor Norman, Calvin University, Fall 2026.
+
+The app itself was handed out: Prof. Victor Norman provided it as an AI-written starting point. My work was
+reviewing and refactoring it: the code tour below, eight refactoring changes (clearer names, module splits,
+checked handler types instead of casts, an opaque session cookie, seats matched by player id, live player names),
+and keeping the unit, integration and browser tests passing through each change.
+
+**Stack:** Node.js, Express, TypeScript, HTMX, server-sent events, Vitest, Playwright.
+
+## Run it
+
+```sh
+npm install
+npm start          # http://localhost:3000 (set PORT to change)
+npm test           # unit and integration tests, including the SSE streams
+npm run typecheck
+npx playwright install chromium   # once, for the browser tests
+npm run test:e2e
+```
+
+To play against yourself, open `http://localhost:3000` and `http://127.0.0.1:3000` (cookies are per host, so
+these are two different players).
+
 ## Code tour
 
 Run the app with two players and a spectator, then explain how it works in your own words, with AI help.
